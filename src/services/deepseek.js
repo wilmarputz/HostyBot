@@ -3,6 +3,8 @@ const axios = require('axios');
 const DEEPSEEK_API_ENDPOINT = process.env.DEEPSEEK_API_ENDPOINT;
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
 
+const googlePlaces = require('./googlePlaces');
+
 function buildStructuredPrompt(prompt, accommodationInfo) {
     const promptLower = prompt.toLowerCase();
     
@@ -140,13 +142,67 @@ Ao recomendar estabelecimentos (restaurantes, lojas, atrações), siga este form
 - Observação: "Recomendamos verificar horários e disponibilidade atuais"`;
 }
 
+// Modify the generateResponse function to include Google Places data
 async function generateResponse(prompt, accommodationInfo) {
     try {
         if (!prompt || !accommodationInfo) {
             throw new Error('Missing required parameters');
         }
 
+        // Check if this is a location-based query
+        const promptLower = prompt.toLowerCase();
+        const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar/.test(promptLower);
+        const isAttractionQuery = /turismo|visitar|atrações|pontos turísticos|o que fazer|museu|parque/.test(promptLower);
+        const isTransportQuery = /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber/.test(promptLower);
+        
+        // Fetch relevant place data if needed
+        let placesData = null;
+        
+        if (isRestaurantQuery || isAttractionQuery || isTransportQuery) {
+            const location = accommodationInfo.fullAddress;
+            
+            if (isRestaurantQuery) {
+                // Extract cuisine type if mentioned
+                const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
+                const cuisine = cuisineMatch ? cuisineMatch[2] : null;
+                placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
+            } else if (isAttractionQuery) {
+                placesData = await googlePlaces.getNearbyAttractions(location);
+            } else if (isTransportQuery) {
+                placesData = await googlePlaces.getTransportationOptions(location);
+            }
+        }
+        
+        // Build the structured prompt
         const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
+        
+        // Add places data to the prompt if available
+        let enhancedPrompt = structuredPrompt;
+        if (placesData && placesData.length > 0) {
+            enhancedPrompt += '\n\n**Dados de Lugares Próximos:**\n';
+            
+            if (Array.isArray(placesData)) {
+                // For restaurants and attractions
+                placesData.slice(0, 5).forEach((place, index) => {
+                    enhancedPrompt += `${index + 1}. ${place.name} - ${place.address}\n`;
+                    enhancedPrompt += `   Avaliação: ${place.rating}/5 (${place.userRatingsTotal} avaliações)\n`;
+                    if (place.priceLevel !== undefined) {
+                        enhancedPrompt += `   Faixa de preço: ${Array(place.priceLevel + 1).join('$')}\n`;
+                    }
+                    enhancedPrompt += `   Aberto agora: ${place.openNow ? 'Sim' : 'Informação não disponível'}\n`;
+                });
+            } else {
+                // For transportation options
+                Object.entries(placesData).forEach(([type, places]) => {
+                    if (places.length > 0) {
+                        enhancedPrompt += `\n${type.replace('_', ' ').toUpperCase()}:\n`;
+                        places.slice(0, 3).forEach((place, index) => {
+                            enhancedPrompt += `${index + 1}. ${place.name} - ${place.address}\n`;
+                        });
+                    }
+                });
+            }
+        }
         
         // Add retry logic
         let retries = 3;
@@ -164,7 +220,7 @@ async function generateResponse(prompt, accommodationInfo) {
                             },
                             {
                                 role: 'user',
-                                content: structuredPrompt
+                                content: enhancedPrompt
                             }
                         ],
                         model: 'deepseek-chat',

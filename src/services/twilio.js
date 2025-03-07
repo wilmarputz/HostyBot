@@ -122,7 +122,8 @@ class TwilioWhatsAppBot {
             `${languages}\n\n` +
             `💡 *Dica:* Me faça qualquer pergunta sobre a hospedagem ou a região! Estou aqui para ajudar 24/7!`;
     }
-
+    // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
+    
     async handleTextMessage(from, text) {
         try {
             const session = this.sessions.get(from);
@@ -131,7 +132,15 @@ class TwilioWhatsAppBot {
                 return;
             }
     
+            // Check if it's a location-based query
+            const isLocationQuery = /restaurante|visitar|turismo|atrações|lugares|próximo|perto|comer|jantar|almoço|café|bar|museu|parque/.test(text.toLowerCase());
+            
             try {
+                // Show typing indicator for better UX
+                if (isLocationQuery) {
+                    await this.sendMessage(from, '🔍 Buscando informações sobre lugares próximos...');
+                }
+                
                 const response = await generateResponse(text, session.accommodationInfo);
                 await this.sendMessage(from, response);
             } catch (error) {

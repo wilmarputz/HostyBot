@@ -18,6 +18,11 @@ async function getAccommodationInfo(code) {
             return null;
         }
 
+        // Create a full address for geocoding
+        if (data) {
+            data.fullAddress = `${data.street}, ${data.number}, ${data.city}, ${data.postal_code}, ${data.country || 'Brasil'}`;
+        }
+
         return data;
     } catch (err) {
         console.error('Unexpected error:', err.message);

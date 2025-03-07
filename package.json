@@ -10,6 +10,7 @@
     "railway:start": "node server.js"
   },
   "dependencies": {
+    "@googlemaps/google-maps-services-js": "^3.4.0",
     "@supabase/supabase-js": "^2.49.1",
     "axios": "^1.8.1",
     "dotenv": "^16.4.7",

@@ -5,7 +5,8 @@ const requiredEnvVars = [
     'SUPABASE_URL',
     'SUPABASE_SERVICE_ROLE_KEY',
     'DEEPSEEK_API_KEY',
-    'DEEPSEEK_API_ENDPOINT'
+    'DEEPSEEK_API_ENDPOINT',
+    'GOOGLE_PLACES_API_KEY'
 ];
 
 function validateEnvironment() {
