@@ -130,11 +130,22 @@ class TwilioWhatsAppBot {
                 await this.sendMessage(from, 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO');
                 return;
             }
-
-            const response = await generateResponse(text, session.accommodationInfo);
-            await this.sendMessage(from, response);
+    
+            try {
+                const response = await generateResponse(text, session.accommodationInfo);
+                await this.sendMessage(from, response);
+            } catch (error) {
+                console.error('Error generating response:', error);
+                
+                // Provide a more user-friendly error message
+                if (error.message.includes('temporariamente indisponível')) {
+                    await this.sendMessage(from, '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.');
+                } else {
+                    await this.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente ou faça uma pergunta diferente.');
+                }
+            }
         } catch (error) {
-            console.error('Error generating response:', error);
+            console.error('Error in handleTextMessage:', error);
             await this.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente.');
         }
     }

@@ -132,37 +132,63 @@ async function generateResponse(prompt, accommodationInfo) {
         }
 
         const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
-        const response = await axios.post(
-            DEEPSEEK_API_ENDPOINT,
-            {
-                messages: [
+        
+        // Add retry logic
+        let retries = 3;
+        let lastError = null;
+        
+        while (retries > 0) {
+            try {
+                const response = await axios.post(
+                    DEEPSEEK_API_ENDPOINT,
                     {
-                        role: 'system',
-                        content: buildSystemPrompt(accommodationInfo)
+                        messages: [
+                            {
+                                role: 'system',
+                                content: buildSystemPrompt(accommodationInfo)
+                            },
+                            {
+                                role: 'user',
+                                content: structuredPrompt
+                            }
+                        ],
+                        model: 'deepseek-chat',
+                        temperature: 0.7,
+                        max_tokens: 700
                     },
                     {
-                        role: 'user',
-                        content: structuredPrompt
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
+                        },
+                        timeout: 60000, // Increased timeout to 60 seconds
+                        maxContentLength: 10 * 1024 * 1024, // 10MB
+                        maxBodyLength: 10 * 1024 * 1024 // 10MB
                     }
-                ],
-                model: 'deepseek-chat',
-                temperature: 0.7,
-                max_tokens: 700
-            },
-            {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
-                },
-                timeout: 25000
+                );
+
+                if (!response.data || !response.data.choices || !response.data.choices[0]) {
+                    throw new Error('Invalid response from AI service');
+                }
+
+                return response.data.choices[0].message.content.trim();
+            } catch (error) {
+                lastError = error;
+                retries--;
+                
+                // Only retry on connection errors or timeouts
+                if (!(error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')) {
+                    break;
+                }
+                
+                console.log(`API request failed, retrying (${retries} attempts left)...`);
+                // Wait before retrying (exponential backoff)
+                await new Promise(resolve => setTimeout(resolve, (3 - retries) * 1000));
             }
-        );
-
-        if (!response.data || !response.data.choices || !response.data.choices[0]) {
-            throw new Error('Invalid response from AI service');
         }
-
-        return response.data.choices[0].message.content.trim();
+        
+        // If we get here, all retries failed
+        throw lastError || new Error('Failed to connect to AI service after multiple attempts');
     } catch (error) {
         console.error('Error generating AI response:', error);
         
@@ -179,6 +205,11 @@ async function generateResponse(prompt, accommodationInfo) {
         
         if (error.code === 'ECONNABORTED') {
             throw new Error('AI service request timed out');
+        }
+        
+        // Provide a more user-friendly response
+        if (error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+            throw new Error('Serviço de IA temporariamente indisponível. Por favor, tente novamente em alguns instantes.');
         }
         
         throw new Error('Failed to generate response: ' + (error.message || 'Unknown error'));
