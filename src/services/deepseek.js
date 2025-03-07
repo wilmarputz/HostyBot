@@ -30,6 +30,101 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     🌎 **Idiomas Suportados:** ${accommodationInfo.languages?.join(', ') || 'Português'}`;
 }
 
+function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
+    const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
+    
+    let categoryInfo = '';
+    
+    if (isTransportQuery) {
+        categoryInfo = `🚗 **Informações de Transporte:**
+        **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
+        **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
+        **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}`;
+    } else if (isAmenityQuery) {
+        // Handle amenities as an array
+        const amenitiesList = Array.isArray(accommodationInfo.amenities) 
+            ? accommodationInfo.amenities.join(', ') 
+            : accommodationInfo.amenities || 'Informação não disponível';
+            
+        categoryInfo = `🏠 **Comodidades do Alojamento:**
+        **Pergunta sobre:** Facilidades, equipamentos, WiFi, ar condicionado, etc.
+        **Comodidades Disponíveis:** ${amenitiesList}`;
+    } else if (isTouristQuery) {
+        // Include nearby places if available
+        const nearbyPlaces = Array.isArray(accommodationInfo.nearby_places)
+            ? accommodationInfo.nearby_places.join(', ')
+            : accommodationInfo.nearby_places || '';
+            
+        categoryInfo = `🏛️ **Atrações Turísticas:**
+        **Pergunta sobre:** Pontos turísticos, o que fazer, visitar, etc.
+        **Região:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
+        ${nearbyPlaces ? `**Lugares Próximos:** ${nearbyPlaces}` : ''}
+        ${accommodationInfo.host_recommendations ? `**Recomendações do Anfitrião:** ${accommodationInfo.host_recommendations}` : ''}`;
+    } else if (isSpecialNeedsQuery) {
+        // Handle accessibility as an array
+        const accessibilityInfo = Array.isArray(accommodationInfo.accessibility)
+            ? accommodationInfo.accessibility.join(', ')
+            : accommodationInfo.accessibility || 'Informação não disponível';
+            
+        categoryInfo = `♿ **Acessibilidade:**
+        **Pergunta sobre:** Necessidades especiais, acessibilidade, etc.
+        **Informações de Acessibilidade:** ${accessibilityInfo}`;
+    }
+    
+    return `💬 **Pergunta do Hóspede:** "${prompt}"
+    ${baseLocationInfo}
+    ${categoryInfo}
+    🌎 **Idiomas Suportados:** ${Array.isArray(accommodationInfo.languages) ? accommodationInfo.languages.join(', ') : accommodationInfo.languages || 'Português'}`;
+}
+
+function buildSystemPrompt(accommodationInfo) {
+    // Format house_rules as a string if it's an array
+    const houseRules = Array.isArray(accommodationInfo.house_rules) 
+        ? accommodationInfo.house_rules.join('\n- ')
+        : accommodationInfo.house_rules || 'Informação não disponível';
+        
+    // Format amenities as a string if it's an array
+    const amenities = Array.isArray(accommodationInfo.amenities)
+        ? accommodationInfo.amenities.join(', ')
+        : accommodationInfo.amenities || 'Informação não disponível';
+
+    return `Você é o assistente virtual do alojamento "${accommodationInfo.name}" localizado em ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}.
+
+Seu objetivo é fornecer informações precisas e úteis para os hóspedes, respondendo suas dúvidas sobre:
+1. O alojamento e suas comodidades
+2. Regras da casa e procedimentos
+3. Atrações turísticas próximas
+4. Opções de transporte
+5. Restaurantes e serviços nas proximidades
+6. Qualquer outra informação que possa melhorar a estadia do hóspede
+
+DIRETRIZES PARA RESPOSTAS:
+- Seja amigável, prestativo e conciso
+- Responda em Português, a menos que o hóspede pergunte em outro idioma
+- Use emojis para tornar suas respostas mais atraentes
+- Formate suas respostas com marcadores e seções quando apropriado
+- Sempre priorize a precisão das informações
+- Quando não souber algo específico, seja honesto e ofereça alternativas
+
+INFORMAÇÕES DO ALOJAMENTO:
+Nome: ${accommodationInfo.name}
+Endereço: ${accommodationInfo.street}, ${accommodationInfo.number}
+Bairro: ${accommodationInfo.district || ''}
+Cidade: ${accommodationInfo.city}
+CEP: ${accommodationInfo.postal_code}
+Check-in: ${accommodationInfo.check_in_time || 'Flexível'}
+Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
+Comodidades: ${amenities}
+Regras da casa: ${houseRules}
+
+Ao recomendar estabelecimentos (restaurantes, lojas, etc.), inclua:
+- Nome do estabelecimento
+- Breve descrição (1-2 frases)
+- Distância aproximada do alojamento
+- Faixa de preço ($ a $$$$$)
+- Link ou informação de contato, se disponível`;
+}
+
 async function generateResponse(prompt, accommodationInfo) {
     try {
         if (!prompt || !accommodationInfo) {
@@ -56,17 +151,37 @@ async function generateResponse(prompt, accommodationInfo) {
             },
             {
                 headers: {
-                    'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
                 },
                 timeout: 25000
             }
         );
 
+        if (!response.data || !response.data.choices || !response.data.choices[0]) {
+            throw new Error('Invalid response from AI service');
+        }
+
         return response.data.choices[0].message.content.trim();
     } catch (error) {
-        console.error('Deepseek API error:', error);
-        throw error;
+        console.error('Error generating AI response:', error);
+        
+        if (!DEEPSEEK_API_KEY) {
+            throw new Error('Missing API key for AI service');
+        }
+        
+        if (error.response) {
+            if (error.response.status === 401) {
+                throw new Error('Authentication failed with AI service');
+            }
+            throw new Error(`AI service error: ${error.response.status} - ${error.response.data?.error || 'Unknown error'}`);
+        }
+        
+        if (error.code === 'ECONNABORTED') {
+            throw new Error('AI service request timed out');
+        }
+        
+        throw new Error('Failed to generate response: ' + (error.message || 'Unknown error'));
     }
 }
 

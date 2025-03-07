@@ -95,6 +95,16 @@ class TwilioWhatsAppBot {
     }
 
     buildWelcomeMessage(accommodationInfo, checkIn, checkOut) {
+        // Format house_rules as a string if it's an array
+        const houseRules = Array.isArray(accommodationInfo.house_rules) 
+            ? accommodationInfo.house_rules.join(', ')
+            : accommodationInfo.house_rules || 'Pergunte-me sobre as regras da casa!';
+            
+        // Format languages as a string if it's an array
+        const languages = Array.isArray(accommodationInfo.languages)
+            ? accommodationInfo.languages.join(', ')
+            : accommodationInfo.languages || 'Português, English, Español';
+            
         return `✨ *Bem-vindo ao ${accommodationInfo.name}!*\n\n` +
             `Olá! Sou seu assistente virtual e estou aqui para tornar sua estadia incrível! Aqui estão as principais informações:\n\n` +
             `📍 *Localização*\n` +
@@ -107,9 +117,9 @@ class TwilioWhatsAppBot {
             `📱 *Precisa de Ajuda?*\n` +
             `WhatsApp: ${accommodationInfo.whatsapp}\n\n` +
             `🏡 *Regras do Espaço*\n` +
-            `${accommodationInfo.house_rules || 'Pergunte-me sobre as regras da casa!'}\n\n` +
+            `${houseRules}\n\n` +
             `🌍 *Idiomas Disponíveis*\n` +
-            `${accommodationInfo.languages || 'Português, English, Español'}\n\n` +
+            `${languages}\n\n` +
             `💡 *Dica:* Me faça qualquer pergunta sobre a hospedagem ou a região! Estou aqui para ajudar 24/7!`;
     }
 

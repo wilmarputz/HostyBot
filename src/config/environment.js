@@ -1,12 +1,11 @@
 const requiredEnvVars = [
-    'TELEGRAM_BOT_TOKEN',
     'TWILIO_ACCOUNT_SID',
     'TWILIO_AUTH_TOKEN',
     'TWILIO_PHONE_NUMBER',
     'SUPABASE_URL',
     'SUPABASE_SERVICE_ROLE_KEY',
-    'AI_API_KEY',
-    'AI_API_ENDPOINT'
+    'DEEPSEEK_API_KEY',
+    'DEEPSEEK_API_ENDPOINT'
 ];
 
 function validateEnvironment() {
