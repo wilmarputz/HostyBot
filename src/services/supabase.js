@@ -18,9 +18,15 @@ async function getAccommodationInfo(code) {
             return null;
         }
 
-        // Create a full address for geocoding
+        // Create a full address for geocoding with postal code prioritized
         if (data) {
-            data.fullAddress = `${data.street}, ${data.number}, ${data.city}, ${data.postal_code}, ${data.country || 'Brasil'}`;
+            // Ensure postal code is included and properly formatted
+            const postalCode = data.postal_code ? data.postal_code.trim() : '';
+            
+            // Format the address with postal code at the beginning for better geocoding
+            data.fullAddress = postalCode 
+                ? `${postalCode}, ${data.street}, ${data.number}, ${data.city}, ${data.country || 'Brasil'}`
+                : `${data.street}, ${data.number}, ${data.city}, ${data.country || 'Brasil'}`;
         }
 
         return data;

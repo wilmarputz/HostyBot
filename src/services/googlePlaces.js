@@ -7,18 +7,83 @@ class GooglePlacesService {
         this.apiKey = process.env.GOOGLE_PLACES_API_KEY;
     }
 
+    /**
+     * Detects postal code type (Brazilian or Portuguese)
+     * @param {string} postalCode - The postal code to check
+     * @returns {string} - 'BR' for Brazilian, 'PT' for Portuguese, or null if invalid
+     */
+    detectPostalCodeType(postalCode) {
+        if (!postalCode) return null;
+        
+        // Remove any non-digit characters
+        const cleanPostalCode = postalCode.replace(/\D/g, '');
+        
+        // Brazilian postal code: 8 digits (CEP)
+        if (/^\d{8}$/.test(cleanPostalCode)) {
+            return 'BR';
+        }
+        
+        // Portuguese postal code: 7 digits (Código Postal)
+        if (/^\d{7}$/.test(cleanPostalCode)) {
+            return 'PT';
+        }
+        
+        // Portuguese postal code with hyphen: 4 digits + hyphen + 3 digits
+        if (/^\d{4}-\d{3}$/.test(postalCode)) {
+            return 'PT';
+        }
+        
+        return null;
+    }
+
+    /**
+     * Format location string with emphasis on postal code for better geocoding
+     * @param {string} location - The full address
+     * @param {string} postalCode - The postal code
+     * @returns {string} - Formatted location string
+     */
+    formatLocationWithPostalCode(location, postalCode) {
+        if (!postalCode) return location;
+        
+        const cleanPostalCode = postalCode.replace(/\D/g, '');
+        const postalCodeType = this.detectPostalCodeType(postalCode);
+        
+        if (postalCodeType === 'BR') {
+            // Format: XXXXX-XXX for Brazilian postal codes
+            const formattedPostalCode = `${cleanPostalCode.substring(0, 5)}-${cleanPostalCode.substring(5)}`;
+            return `${formattedPostalCode}, ${location}`;
+        } else if (postalCodeType === 'PT') {
+            // Format: XXXX-XXX for Portuguese postal codes
+            const formattedPostalCode = cleanPostalCode.length === 7 
+                ? `${cleanPostalCode.substring(0, 4)}-${cleanPostalCode.substring(4)}`
+                : postalCode;
+            return `${formattedPostalCode}, ${location}`;
+        }
+        
+        return location;
+    }
+
     async searchNearbyPlaces(query, location, radius = 5000, type = null) {
         try {
-            console.log(`Searching for "${query}" near ${location}`);
+            // Extract postal code from location if present
+            const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
+            const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
+            
+            // Format location with postal code for better geocoding
+            const formattedLocation = postalCode 
+                ? this.formatLocationWithPostalCode(location, postalCode)
+                : location;
+                
+            console.log(`Searching for "${query}" near ${formattedLocation}`);
             
             // Use direct axios call instead of the client for more control
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
+            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedLocation)}&key=${this.apiKey}`;
             
             const geocodeResponse = await axios.get(geocodeUrl);
             
             if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
                 console.error('Geocoding failed:', geocodeResponse.data);
-                throw new Error(`Could not find coordinates for location: ${location}`);
+                throw new Error(`Could not find coordinates for location: ${formattedLocation}`);
             }
 
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
@@ -89,12 +154,21 @@ class GooglePlacesService {
             const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
             const results = {};
             
+            // Extract postal code from location if present
+            const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
+            const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
+            
+            // Format location with postal code for better geocoding
+            const formattedLocation = postalCode 
+                ? this.formatLocationWithPostalCode(location, postalCode)
+                : location;
+            
             // Get coordinates first
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
+            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedLocation)}&key=${this.apiKey}`;
             const geocodeResponse = await axios.get(geocodeUrl);
             
             if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
-                throw new Error(`Could not find coordinates for location: ${location}`);
+                throw new Error(`Could not find coordinates for location: ${formattedLocation}`);
             }
 
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
