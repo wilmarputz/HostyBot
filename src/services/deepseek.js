@@ -39,7 +39,8 @@ function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, catego
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
         **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
-        **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}`;
+        **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
+        **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
     } else if (isAmenityQuery) {
         // Handle amenities as an array
         const amenitiesList = Array.isArray(accommodationInfo.amenities) 
@@ -59,7 +60,8 @@ function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, catego
         **Pergunta sobre:** Pontos turísticos, o que fazer, visitar, etc.
         **Região:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
         ${nearbyPlaces ? `**Lugares Próximos:** ${nearbyPlaces}` : ''}
-        ${accommodationInfo.host_recommendations ? `**Recomendações do Anfitrião:** ${accommodationInfo.host_recommendations}` : ''}`;
+        ${accommodationInfo.host_recommendations ? `**Recomendações do Anfitrião:** ${accommodationInfo.host_recommendations}` : ''}
+        **Contexto Adicional:** Recomende apenas atrações turísticas reais e conhecidas em ${accommodationInfo.city}. Priorize pontos turísticos famosos, museus, parques, praias e locais históricos que sejam populares na região.`;
     } else if (isSpecialNeedsQuery) {
         // Handle accessibility as an array
         const accessibilityInfo = Array.isArray(accommodationInfo.accessibility)
@@ -117,12 +119,25 @@ Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
 Comodidades: ${amenities}
 Regras da casa: ${houseRules}
 
-Ao recomendar estabelecimentos (restaurantes, lojas, etc.), inclua:
-- Nome do estabelecimento
+DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
+- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização
+- Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
+- Recomende apenas lugares reais e conhecidos na cidade ${accommodationInfo.city}
+- Priorize lugares famosos, bem avaliados e populares na região
+- Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
+- Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
+- Para serviços, mencione o tipo de serviço e horário de funcionamento típico
+- Evite mencionar lugares muito específicos ou pouco conhecidos sem ter certeza da existência
+- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos
+
+FORMATO PARA RECOMENDAÇÕES:
+Ao recomendar estabelecimentos (restaurantes, lojas, atrações), siga este formato:
+- Nome do estabelecimento (apenas lugares reais e conhecidos)
+- Tipo/categoria (restaurante, museu, parque, etc.)
 - Breve descrição (1-2 frases)
-- Distância aproximada do alojamento
-- Faixa de preço ($ a $$$$$)
-- Link ou informação de contato, se disponível`;
+- Distância aproximada do alojamento (em km ou tempo de caminhada/carro)
+- Faixa de preço ($ a $$$$$), quando aplicável
+- Observação: "Recomendamos verificar horários e disponibilidade atuais"`;
 }
 
 async function generateResponse(prompt, accommodationInfo) {
