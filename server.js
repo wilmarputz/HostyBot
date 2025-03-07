@@ -3,7 +3,6 @@ const express = require('express');
 const twilio = require('twilio');
 const TwilioWhatsAppBot = require('./src/services/twilio');
 const { validateEnvironment, PORT } = require('./src/config/environment');
-const webhookRouter = require('./src/routes/webhook');
 
 // Initialize Express app
 const app = express();
@@ -13,10 +12,6 @@ let isProcessing = false;
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
-// Important: Apply the webhook router AFTER body parsing middleware
-// but BEFORE defining the specific route
-app.use('/webhook', webhookRouter);
 
 // Initialize WhatsApp bot
 const whatsappBot = new TwilioWhatsAppBot();
@@ -38,8 +33,9 @@ async function processQueue() {
     isProcessing = false;
 }
 
-// Twilio WhatsApp webhook - Make sure this route is defined AFTER the router middleware
+// Twilio WhatsApp webhook - Direct implementation without router middleware
 app.post('/webhook/whatsapp', async (req, res) => {
+    // Respond immediately to Twilio
     const twiml = new twilio.twiml.MessagingResponse();
     res.writeHead(200, { 'Content-Type': 'text/xml' });
     res.end(twiml.toString());
