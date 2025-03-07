@@ -13,6 +13,9 @@ let isProcessing = false;
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Important: Apply the webhook router AFTER body parsing middleware
+// but BEFORE defining the specific route
 app.use('/webhook', webhookRouter);
 
 // Initialize WhatsApp bot
@@ -35,7 +38,7 @@ async function processQueue() {
     isProcessing = false;
 }
 
-// Twilio WhatsApp webhook
+// Twilio WhatsApp webhook - Make sure this route is defined AFTER the router middleware
 app.post('/webhook/whatsapp', async (req, res) => {
     const twiml = new twilio.twiml.MessagingResponse();
     res.writeHead(200, { 'Content-Type': 'text/xml' });
