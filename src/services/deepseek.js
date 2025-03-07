@@ -168,7 +168,6 @@ async function generateResponse(prompt, accommodationInfo) {
                 let placesData = null;
                 
                 if (isRestaurantQuery) {
-                    // Extract cuisine type if mentioned
                     const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
                     const cuisine = cuisineMatch ? cuisineMatch[2] : null;
                     console.log(`Searching for restaurants${cuisine ? ` (${cuisine})` : ''}`);
@@ -184,44 +183,41 @@ async function generateResponse(prompt, accommodationInfo) {
                 // Add places data to the prompt if available
                 if (placesData) {
                     if (Array.isArray(placesData) && placesData.length > 0) {
-                        enhancedPrompt += '\n\n**Dados de Lugares Próximos:**\n';
+                        enhancedPrompt += '\n\n**Top 3 Recomendações Próximas:**\n';
                         
-                        // For restaurants and attractions
-                        placesData.slice(0, 5).forEach((place, index) => {
+                        // Limit to top 3 places
+                        placesData.slice(0, 3).forEach((place, index) => {
                             enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
                             if (place.rating) {
-                                enhancedPrompt += `   Avaliação: ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
+                                enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
                             }
                             if (place.priceLevel !== undefined) {
-                                enhancedPrompt += `   Faixa de preço: ${Array(place.priceLevel + 1).join('$')}\n`;
+                                enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
                             }
                         });
                     } else if (!Array.isArray(placesData) && Object.keys(placesData).length > 0) {
-                        // For transportation options
                         enhancedPrompt += '\n\n**Opções de Transporte Próximas:**\n';
                         
                         Object.entries(placesData).forEach(([type, places]) => {
                             if (places && places.length > 0) {
                                 const typeLabels = {
-                                    'bus_station': 'PONTOS DE ÔNIBUS',
-                                    'subway_station': 'ESTAÇÕES DE METRÔ',
-                                    'train_station': 'ESTAÇÕES DE TREM',
-                                    'taxi_stand': 'PONTOS DE TÁXI'
+                                    'bus_station': '🚌 PONTOS DE ÔNIBUS',
+                                    'subway_station': '🚇 ESTAÇÕES DE METRÔ',
+                                    'train_station': '🚂 ESTAÇÕES DE TREM',
+                                    'taxi_stand': '🚕 PONTOS DE TÁXI'
                                 };
                                 
                                 enhancedPrompt += `\n${typeLabels[type] || type.toUpperCase()}:\n`;
+                                // Limit to top 3 places for each transport type
                                 places.slice(0, 3).forEach((place, index) => {
                                     enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
                                 });
                             }
                         });
                     }
-                    
-                    console.log('Enhanced prompt with places data');
                 }
             } catch (placeError) {
                 console.error('Error fetching places data:', placeError);
-                // Continue without places data if there's an error
             }
         }
         
@@ -283,13 +279,7 @@ async function generateResponse(prompt, accommodationInfo) {
         throw lastError || new Error('Failed to connect to AI service after multiple attempts');
     } catch (error) {
         console.error('Error generating AI response:', error);
-        
-        // Provide a more user-friendly response
-        if (error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-            throw new Error('Serviço de IA temporariamente indisponível. Por favor, tente novamente em alguns instantes.');
-        }
-        
-        throw new Error('Failed to generate response: ' + (error.message || 'Unknown error'));
+        throw error;
     }
 }
 
