@@ -103,8 +103,7 @@ class GooglePlacesService {
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            // Limit results to top 3 places
-            return response.data.results.slice(0, 3).map(place => ({
+            return response.data.results.map(place => ({
                 name: place.name,
                 address: place.formatted_address,
                 rating: place.rating || 0,
@@ -116,7 +115,7 @@ class GooglePlacesService {
                 openNow: place.opening_hours?.open_now
             }));
         } catch (error) {
-            console.error('Error searching places:', error);
+            console.error('Error searching places:', error.message);
             return [];
         }
     }
@@ -180,8 +179,7 @@ class GooglePlacesService {
                 const response = await axios.get(url);
                 
                 if (response.data.status === 'OK') {
-                    // Limit results to top 3 places for each transport type
-                    results[type] = response.data.results.slice(0, 3).map(place => ({
+                    results[type] = response.data.results.map(place => ({
                         name: place.name,
                         address: place.vicinity,
                         location: place.geometry.location,
@@ -194,7 +192,7 @@ class GooglePlacesService {
             
             return results;
         } catch (error) {
-            console.error('Error getting transportation options:', error);
+            console.error('Error getting transportation options:', error.message);
             return {};
         }
     }
