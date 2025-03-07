@@ -1,4 +1,5 @@
 const { Client } = require('@googlemaps/google-maps-services-js');
+const axios = require('axios');
 
 class GooglePlacesService {
     constructor() {
@@ -8,70 +9,57 @@ class GooglePlacesService {
 
     async searchNearbyPlaces(query, location, radius = 5000, type = null) {
         try {
-            // First try to get the location coordinates
-            const geocodeParams = {
-                params: {
-                    address: location,
-                    key: this.apiKey
-                }
-            };
-
-            const geocodeResponse = await this.client.geocode(geocodeParams);
+            console.log(`Searching for "${query}" near ${location}`);
             
-            if (geocodeResponse.data.results.length === 0) {
+            // Use direct axios call instead of the client for more control
+            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
+            
+            const geocodeResponse = await axios.get(geocodeUrl);
+            
+            if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
+                console.error('Geocoding failed:', geocodeResponse.data);
                 throw new Error(`Could not find coordinates for location: ${location}`);
             }
 
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
+            console.log(`Found coordinates: ${lat}, ${lng}`);
             
-            // Now search for places near that location
-            const searchParams = {
-                params: {
-                    query: query,
-                    location: `${lat},${lng}`,
-                    radius: radius,
-                    key: this.apiKey,
-                    language: 'pt-BR'
-                }
-            };
+            // Build search URL
+            let searchUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&location=${lat},${lng}&radius=${radius}&language=pt-BR&key=${this.apiKey}`;
             
             if (type) {
-                searchParams.params.type = type;
+                searchUrl += `&type=${type}`;
             }
-
-            const response = await this.client.textSearch(searchParams);
+            
+            const response = await axios.get(searchUrl);
             
             if (response.data.status !== 'OK') {
+                console.error('Places API error:', response.data);
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
             return response.data.results.map(place => ({
                 name: place.name,
                 address: place.formatted_address,
-                rating: place.rating,
-                userRatingsTotal: place.user_ratings_total,
-                types: place.types,
+                rating: place.rating || 0,
+                userRatingsTotal: place.user_ratings_total || 0,
+                types: place.types || [],
                 location: place.geometry.location,
                 placeId: place.place_id,
                 priceLevel: place.price_level,
                 openNow: place.opening_hours?.open_now
             }));
         } catch (error) {
-            console.error('Error searching places:', error);
+            console.error('Error searching places:', error.message);
             return [];
         }
     }
 
     async getPlaceDetails(placeId) {
         try {
-            const response = await this.client.placeDetails({
-                params: {
-                    place_id: placeId,
-                    key: this.apiKey,
-                    language: 'pt-BR',
-                    fields: ['name', 'formatted_address', 'formatted_phone_number', 'website', 'opening_hours', 'price_level', 'rating', 'reviews']
-                }
-            });
+            const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,formatted_phone_number,website,opening_hours,price_level,rating,reviews&language=pt-BR&key=${this.apiKey}`;
+            
+            const response = await axios.get(url);
 
             if (response.data.status !== 'OK') {
                 throw new Error(`Place details API error: ${response.data.status}`);
@@ -79,7 +67,7 @@ class GooglePlacesService {
 
             return response.data.result;
         } catch (error) {
-            console.error('Error getting place details:', error);
+            console.error('Error getting place details:', error.message);
             return null;
         }
     }
@@ -97,14 +85,42 @@ class GooglePlacesService {
 
     // Helper method to get transportation options
     async getTransportationOptions(location, radius = 3000) {
-        const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
-        const results = {};
-        
-        for (const type of transportTypes) {
-            results[type] = await this.searchNearbyPlaces('', location, radius, type);
+        try {
+            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
+            const results = {};
+            
+            // Get coordinates first
+            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
+            const geocodeResponse = await axios.get(geocodeUrl);
+            
+            if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
+                throw new Error(`Could not find coordinates for location: ${location}`);
+            }
+
+            const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
+            
+            // Get each transport type
+            for (const type of transportTypes) {
+                const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${radius}&type=${type}&language=pt-BR&key=${this.apiKey}`;
+                const response = await axios.get(url);
+                
+                if (response.data.status === 'OK') {
+                    results[type] = response.data.results.map(place => ({
+                        name: place.name,
+                        address: place.vicinity,
+                        location: place.geometry.location,
+                        placeId: place.place_id
+                    }));
+                } else {
+                    results[type] = [];
+                }
+            }
+            
+            return results;
+        } catch (error) {
+            console.error('Error getting transportation options:', error.message);
+            return {};
         }
-        
-        return results;
     }
 }
 
