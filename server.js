@@ -3,6 +3,7 @@ const express = require('express');
 const twilio = require('twilio');
 const TwilioWhatsAppBot = require('./src/services/twilio');
 const { validateEnvironment, PORT } = require('./src/config/environment');
+const webhookRouter = require('./src/routes/webhook');
 
 // Initialize Express app
 const app = express();
@@ -12,6 +13,7 @@ let isProcessing = false;
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use('/webhook', webhookRouter);
 
 // Initialize WhatsApp bot
 const whatsappBot = new TwilioWhatsAppBot();
