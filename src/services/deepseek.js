@@ -124,7 +124,7 @@ Regras da casa: ${houseRules}
 DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
 - Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização
 - Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
-- Recomende apenas lugares reais e conhecidos na regiao ${accommodationInfo.city} ${accommodationInfo.postal_code}
+- Recomende apenas lugares reais e conhecidos com base em: ${accommodationInfo.street} ${accommodationInfo.district || ''} ${accommodationInfo.city} ${accommodationInfo.postal_code}
 - Priorize lugares famosos, bem avaliados e populares na região
 - Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
 - Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
