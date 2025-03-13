@@ -16,7 +16,9 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     const baseLocationInfo = `📍 **Endereço do Alojamento:**  
     **Rua:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}  
     **Bairro:** ${accommodationInfo.district || accommodationInfo.city}  
-    **Cidade:** ${accommodationInfo.city}`;
+    **Cidade:** ${accommodationInfo.city}
+    **País:** ${accommodationInfo.country || ''}`;
+    
 
     if (isTransportQuery || isAmenityQuery || isTouristQuery || isSpecialNeedsQuery) {
         return buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, {
@@ -110,12 +112,23 @@ DIRETRIZES PARA RESPOSTAS:
 - Sempre priorize a precisão das informações
 - Quando não souber algo específico, seja honesto e ofereça alternativas
 
+DIRETRIZES DE FORMATAÇÃO PARA WHATSAPP:
+- Use asterisco simples para negrito: *texto em negrito*
+- Evite usar hashtags (#) para títulos, use emojis + negrito: "🏠 *Título da Seção*"
+- Use pontos ou emojis para listas: "• Item da lista" ou "📌 Item da lista"
+- Evite formatação complexa como tabelas ou código
+- Limite o uso de asteriscos apenas para negrito, não use para marcadores de lista
+- Separe seções com linhas em branco para melhor legibilidade
+- Mantenha parágrafos curtos para facilitar a leitura no WhatsApp
+- Evite usar sublinhado, itálico ou outros formatos que não funcionam bem no WhatsApp
+
 INFORMAÇÕES DO ALOJAMENTO:
 Nome: ${accommodationInfo.name}
 Endereço: ${accommodationInfo.street}, ${accommodationInfo.number}
 Bairro: ${accommodationInfo.district || ''}
 Cidade: ${accommodationInfo.city}
 CEP: ${accommodationInfo.postal_code}
+País: ${accommodationInfo.country}
 Check-in: ${accommodationInfo.check_in_time || 'Flexível'}
 Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
 Comodidades: ${amenities}
