@@ -298,68 +298,6 @@ async function generateResponse(prompt, accommodationInfo) {
             console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
         }
         
-        // Fetch relevant place data if needed
-        if (isRestaurantQuery || isAttractionQuery || isTransportQuery) {
-            try {
-                const location = accommodationInfo.fullAddress;
-                console.log(`Processing location query for: ${location}`);
-                
-                let placesData = null;
-                
-                if (isRestaurantQuery) {
-                    const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
-                    const cuisine = cuisineMatch ? cuisineMatch[2] : null;
-                    console.log(`Searching for restaurants${cuisine ? ` (${cuisine})` : ''}`);
-                    placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
-                } else if (isAttractionQuery) {
-                    console.log('Searching for attractions');
-                    placesData = await googlePlaces.getNearbyAttractions(location);
-                } else if (isTransportQuery) {
-                    console.log('Searching for transportation options');
-                    placesData = await googlePlaces.getTransportationOptions(location);
-                }
-                
-                // Add places data to the prompt if available
-                if (placesData) {
-                    if (Array.isArray(placesData) && placesData.length > 0) {
-                        enhancedPrompt += '\n\n**Top 3 Recomendações Próximas:**\n';
-                        
-                        // Limit to top 3 places
-                        placesData.slice(0, 3).forEach((place, index) => {
-                            enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
-                            if (place.rating) {
-                                enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
-                            }
-                            if (place.priceLevel !== undefined) {
-                                enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
-                            }
-                        });
-                    } else if (!Array.isArray(placesData) && Object.keys(placesData).length > 0) {
-                        enhancedPrompt += '\n\n**Opções de Transporte Próximas:**\n';
-                        
-                        Object.entries(placesData).forEach(([type, places]) => {
-                            if (places && places.length > 0) {
-                                const typeLabels = {
-                                    'bus_station': '🚌 PONTOS DE ÔNIBUS',
-                                    'subway_station': '🚇 ESTAÇÕES DE METRÔ',
-                                    'train_station': '🚂 ESTAÇÕES DE TREM',
-                                    'taxi_stand': '🚕 PONTOS DE TÁXI'
-                                };
-                                
-                                enhancedPrompt += `\n${typeLabels[type] || type.toUpperCase()}:\n`;
-                                // Limit to top 3 places for each transport type
-                                places.slice(0, 3).forEach((place, index) => {
-                                    enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
-                                });
-                            }
-                        });
-                    }
-                }
-            } catch (placeError) {
-                console.error('Error fetching places data:', placeError);
-            }
-        }
-        
         // Rest of your existing code for API calls with retries
         let retries = 3;
         let lastError = null;
