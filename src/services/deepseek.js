@@ -202,18 +202,28 @@ async function generateResponse(prompt, accommodationInfo) {
 
                 if (placesData && placesData.length > 0) {
                     enhancedPrompt += '\n\n🍽️ *Restaurantes Próximos Verificados:*\n';
-                    enhancedPrompt += '\nAqui estão algumas sugestões de restaurantes próximos onde você pode saborear um delicioso bacalhau 🐟:\n';
+                    enhancedPrompt += '\nAqui estão algumas sugestões de restaurantes próximos à sua localização:\n';
                     placesData.slice(0, 3).forEach((place, index) => {
                         enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
+                        enhancedPrompt += `   📍 *Endereço Completo:* ${place.address}\n`;
                         if (place.rating) {
-                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
+                            enhancedPrompt += `   ⭐ *Avaliação Google:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
                         }
                         if (place.priceLevel !== undefined) {
-                            enhancedPrompt += `   💰 *Faixa de preço:* ${Array(place.priceLevel + 1).join('$')}\n`;
+                            const priceRange = Array(place.priceLevel + 1).join('$');
+                            enhancedPrompt += `   💰 *Faixa de preço:* ${priceRange} (${['Econômico', 'Moderado', 'Intermediário', 'Alto padrão', 'Luxuoso'][place.priceLevel] || 'Não informado'})\n`;
                         }
                         if (place.openNow !== undefined) {
                             enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
+                        }
+                        if (place.types && place.types.length > 0) {
+                            const formattedTypes = place.types
+                                .map(type => type.replace(/_/g, ' ').toLowerCase())
+                                .filter(type => !['restaurant', 'food', 'point_of_interest', 'establishment'].includes(type))
+                                .map(type => type.charAt(0).toUpperCase() + type.slice(1));
+                            if (formattedTypes.length > 0) {
+                                enhancedPrompt += `   🍴 *Tipo de Culinária:* ${formattedTypes.join(', ')}\n`;
+                            }
                         }
                     });
                     enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
