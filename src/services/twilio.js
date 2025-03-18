@@ -154,13 +154,26 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
                 return;
             }
     
-            // Check if it's a location-based query
-            const isLocationQuery = /restaurante|visitar|turismo|atrações|lugares|próximo|perto|comer|jantar|almoço|café|bar|museu|parque/.test(text.toLowerCase());
+            // Define comprehensive query patterns
+            const queryPatterns = {
+                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/,
+                attraction: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/,
+                transport: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/
+            };
+            
+            const textLower = text.toLowerCase();
+            const isRestaurantQuery = queryPatterns.restaurant.test(textLower);
+            const isAttractionQuery = queryPatterns.attraction.test(textLower);
+            const isTransportQuery = queryPatterns.transport.test(textLower);
             
             try {
-                // Show typing indicator for better UX
-                if (isLocationQuery) {
-                    await this.sendMessage(from, '🔍 Buscando informações sobre lugares próximos...');
+                // Show appropriate typing indicator based on query type
+                if (isRestaurantQuery) {
+                    await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
+                } else if (isAttractionQuery) {
+                    await this.sendMessage(from, '🎯 Buscando atrações turísticas próximas...');
+                } else if (isTransportQuery) {
+                    await this.sendMessage(from, '🚌 Buscando opções de transporte próximas...');
                 }
                 
                 const response = await generateResponse(text, session.accommodationInfo);
@@ -168,11 +181,23 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
             } catch (error) {
                 console.error('Error generating response:', error);
                 
-                // Provide a more user-friendly error message
+                // Provide context-aware error messages
+                let errorMessage = '🔧 ';
+                if (isRestaurantQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre restaurantes no momento.';
+                } else if (isAttractionQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre atrações turísticas no momento.';
+                } else if (isTransportQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre transporte no momento.';
+                } else {
+                    errorMessage += 'Não consegui processar sua mensagem no momento.';
+                }
+                errorMessage += ' Por favor, tente novamente em alguns instantes.';
+                
                 if (error.message.includes('temporariamente indisponível')) {
                     await this.sendMessage(from, '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.');
                 } else {
-                    await this.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente ou faça uma pergunta diferente.');
+                    await this.sendMessage(from, errorMessage);
                 }
             }
         } catch (error) {

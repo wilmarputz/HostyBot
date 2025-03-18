@@ -160,8 +160,6 @@ async function generateResponse(prompt, accommodationInfo) {
             throw new Error('Missing required parameters');
         }
 
-        // Check if this is a location-based query
-        const promptLower = prompt.toLowerCase();
         // Define comprehensive query patterns with categories and variations
         const QUERY_PATTERNS = {
             restaurant: {
@@ -177,28 +175,105 @@ async function generateResponse(prompt, accommodationInfo) {
                 priority: ['transporte', 'como chegar', 'mobilidade']
             }
         };
-        
-        // Replace the existing query checks with the new pattern system
+
+        const promptLower = prompt.toLowerCase();
+        const location = `${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}`;
+
+        // Determine query types using the patterns
         const queryTypes = Object.entries(QUERY_PATTERNS).reduce((types, [type, { pattern }]) => {
             if (pattern.test(promptLower)) {
                 types.push(type);
             }
             return types;
         }, []);
-        
+
         const isRestaurantQuery = queryTypes.includes('restaurant');
         const isAttractionQuery = queryTypes.includes('attraction');
         const isTransportQuery = queryTypes.includes('transport');
-        
+
+        let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
+
+        // Handle restaurant queries
+        if (isRestaurantQuery) {
+            try {
+                const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
+                const cuisine = cuisineMatch ? cuisineMatch[2] : null;
+                const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
+
+                if (placesData && placesData.length > 0) {
+                    enhancedPrompt += '\n\n🍽️ *Restaurantes Próximos Verificados:*\n';
+                    placesData.slice(0, 3).forEach((place, index) => {
+                        enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
+                        enhancedPrompt += `   📍 ${place.address}\n`;
+                        if (place.rating) {
+                            enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
+                        }
+                        if (place.priceLevel !== undefined) {
+                            enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
+                        }
+                        if (place.openNow !== undefined) {
+                            enhancedPrompt += `   ${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                        }
+                    });
+                }
+            } catch (error) {
+                console.error('Error fetching restaurant data:', error);
+            }
+        }
+
+        // Handle attraction queries
+        if (isAttractionQuery) {
+            try {
+                const placesData = await googlePlaces.getNearbyAttractions(location);
+
+                if (placesData && placesData.length > 0) {
+                    enhancedPrompt += '\n\n🎯 *Atrações Turísticas Próximas:*\n';
+                    placesData.slice(0, 3).forEach((place, index) => {
+                        enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
+                        enhancedPrompt += `   📍 ${place.address}\n`;
+                        if (place.rating) {
+                            enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
+                        }
+                    });
+                }
+            } catch (error) {
+                console.error('Error fetching attraction data:', error);
+            }
+        }
+
+        // Handle transport queries
+        if (isTransportQuery) {
+            try {
+                const transportData = await googlePlaces.getTransportationOptions(location);
+
+                if (transportData && Object.keys(transportData).length > 0) {
+                    enhancedPrompt += '\n\n🚌 *Opções de Transporte Próximas:*\n';
+
+                    const transportLabels = {
+                        'bus_station': '🚌 Pontos de Ônibus',
+                        'subway_station': '🚇 Estações de Metrô',
+                        'train_station': '🚂 Estações de Trem',
+                        'taxi_stand': '🚕 Pontos de Táxi'
+                    };
+
+                    for (const [type, places] of Object.entries(transportData)) {
+                        if (places && places.length > 0) {
+                            enhancedPrompt += `\n*${transportLabels[type] || type}:*\n`;
+                            places.slice(0, 2).forEach((place, index) => {
+                                enhancedPrompt += `${index + 1}. *${place.name}*\n   📍 ${place.address}\n`;
+                            });
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Error fetching transport data:', error);
+            }
+        }
         // Add context awareness based on multiple matches
         const hasMultipleTypes = queryTypes.length > 1;
         if (hasMultipleTypes) {
             console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
         }
-        
-        // Build the structured prompt first
-        const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
-        let enhancedPrompt = structuredPrompt;
         
         // Fetch relevant place data if needed
         if (isRestaurantQuery || isAttractionQuery || isTransportQuery) {

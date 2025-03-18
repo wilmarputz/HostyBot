@@ -200,6 +200,77 @@ class GooglePlacesService {
         return null;
     }
 
+    async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
+        try {
+            const query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
+            const results = await this.searchNearbyPlaces(query, location, radius, 'restaurant');
+            
+            return results.map(place => ({
+                name: place.name,
+                address: place.formatted_address || 'Endereço não disponível',
+                rating: place.rating || 0,
+                userRatingsTotal: place.user_ratings_total || 0,
+                priceLevel: place.price_level,
+                types: place.types,
+                location: place.geometry.location,
+                placeId: place.place_id,
+                openNow: place.opening_hours?.open_now,
+                photos: place.photos?.map(photo => photo.photo_reference) || []
+            }));
+        } catch (error) {
+            console.error('Error getting nearby restaurants:', error);
+            throw error;
+        }
+    }
+
+    async getNearbyAttractions(location, radius = 5000) {
+        try {
+            const results = await this.searchNearbyPlaces('pontos turísticos', location, radius, 'tourist_attraction');
+            
+            return results.map(place => ({
+                name: place.name,
+                address: place.formatted_address || 'Endereço não disponível',
+                rating: place.rating || 0,
+                userRatingsTotal: place.user_ratings_total || 0,
+                types: place.types,
+                location: place.geometry.location,
+                placeId: place.place_id,
+                photos: place.photos?.map(photo => photo.photo_reference) || []
+            }));
+        } catch (error) {
+            console.error('Error getting nearby attractions:', error);
+            throw error;
+        }
+    }
+
+    async getTransportationOptions(location, radius = 3000) {
+        try {
+            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
+            const results = {};
+            
+            for (const type of transportTypes) {
+                const places = await this.searchNearbyPlaces(
+                    type.replace('_', ' '),
+                    location,
+                    radius,
+                    type
+                );
+                
+                results[type] = places.map(place => ({
+                    name: place.name,
+                    address: place.formatted_address || 'Endereço não disponível',
+                    location: place.geometry.location,
+                    placeId: place.place_id
+                }));
+            }
+            
+            return results;
+        } catch (error) {
+            console.error('Error getting transportation options:', error);
+            throw error;
+        }
+    }
+
     cacheResults(key, data) {
         this.cache.set(key, {
             data,
