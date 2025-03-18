@@ -202,19 +202,21 @@ async function generateResponse(prompt, accommodationInfo) {
 
                 if (placesData && placesData.length > 0) {
                     enhancedPrompt += '\n\n🍽️ *Restaurantes Próximos Verificados:*\n';
+                    enhancedPrompt += '\nAqui estão algumas sugestões de restaurantes próximos onde você pode saborear um delicioso bacalhau 🐟:\n';
                     placesData.slice(0, 3).forEach((place, index) => {
                         enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   📍 ${place.address}\n`;
+                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
                         if (place.rating) {
-                            enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
+                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
                         }
                         if (place.priceLevel !== undefined) {
-                            enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
+                            enhancedPrompt += `   💰 *Faixa de preço:* ${Array(place.priceLevel + 1).join('$')}\n`;
                         }
                         if (place.openNow !== undefined) {
-                            enhancedPrompt += `   ${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                            enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
                         }
                     });
+                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
                 }
             } catch (error) {
                 console.error('Error fetching restaurant data:', error);
@@ -228,13 +230,18 @@ async function generateResponse(prompt, accommodationInfo) {
 
                 if (placesData && placesData.length > 0) {
                     enhancedPrompt += '\n\n🎯 *Atrações Turísticas Próximas:*\n';
+                    enhancedPrompt += '\nAqui estão algumas atrações turísticas interessantes na região:\n';
                     placesData.slice(0, 3).forEach((place, index) => {
                         enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   📍 ${place.address}\n`;
+                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
                         if (place.rating) {
-                            enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
+                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
+                        }
+                        if (place.openNow !== undefined) {
+                            enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
                         }
                     });
+                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
                 }
             } catch (error) {
                 console.error('Error fetching attraction data:', error);
@@ -248,6 +255,7 @@ async function generateResponse(prompt, accommodationInfo) {
 
                 if (transportData && Object.keys(transportData).length > 0) {
                     enhancedPrompt += '\n\n🚌 *Opções de Transporte Próximas:*\n';
+                    enhancedPrompt += '\nAqui estão as opções de transporte disponíveis na região:\n';
 
                     const transportLabels = {
                         'bus_station': '🚌 Pontos de Ônibus',
@@ -260,10 +268,15 @@ async function generateResponse(prompt, accommodationInfo) {
                         if (places && places.length > 0) {
                             enhancedPrompt += `\n*${transportLabels[type] || type}:*\n`;
                             places.slice(0, 2).forEach((place, index) => {
-                                enhancedPrompt += `${index + 1}. *${place.name}*\n   📍 ${place.address}\n`;
+                                enhancedPrompt += `${index + 1}. *${place.name}*\n`;
+                                enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
+                                if (place.rating) {
+                                    enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
+                                }
                             });
                         }
                     }
+                    enhancedPrompt += '\n📌 *Recomendamos verificar horários de funcionamento e disponibilidade atuais.*'
                 }
             } catch (error) {
                 console.error('Error fetching transport data:', error);
