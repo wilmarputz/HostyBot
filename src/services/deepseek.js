@@ -149,7 +149,6 @@ Ao recomendar estabelecimentos (restaurantes, lojas, atrações), siga este form
 - Nome do estabelecimento (apenas lugares reais e conhecidos)
 - Tipo/categoria (restaurante, museu, parque, etc.)
 - Breve descrição (1-2 frases)
-- Distância aproximada do alojamento (em km ou tempo de caminhada/carro)
 - Faixa de preço ($ a $$$$$), quando aplicável
 - Observação: "Recomendamos verificar horários e disponibilidade atuais"`;
 }
@@ -163,9 +162,39 @@ async function generateResponse(prompt, accommodationInfo) {
 
         // Check if this is a location-based query
         const promptLower = prompt.toLowerCase();
-        const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar/.test(promptLower);
-        const isAttractionQuery = /turismo|visitar|atrações|pontos turísticos|o que fazer|museu|parque/.test(promptLower);
-        const isTransportQuery = /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber/.test(promptLower);
+        // Define comprehensive query patterns with categories and variations
+        const QUERY_PATTERNS = {
+            restaurant: {
+                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
+                priority: ['restaurante', 'comida', 'gastronomia']
+            },
+            attraction: {
+                pattern: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
+                priority: ['ponto turístico', 'atração', 'turismo']
+            },
+            transport: {
+                pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
+                priority: ['transporte', 'como chegar', 'mobilidade']
+            }
+        };
+        
+        // Replace the existing query checks with the new pattern system
+        const queryTypes = Object.entries(QUERY_PATTERNS).reduce((types, [type, { pattern }]) => {
+            if (pattern.test(promptLower)) {
+                types.push(type);
+            }
+            return types;
+        }, []);
+        
+        const isRestaurantQuery = queryTypes.includes('restaurant');
+        const isAttractionQuery = queryTypes.includes('attraction');
+        const isTransportQuery = queryTypes.includes('transport');
+        
+        // Add context awareness based on multiple matches
+        const hasMultipleTypes = queryTypes.length > 1;
+        if (hasMultipleTypes) {
+            console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
+        }
         
         // Build the structured prompt first
         const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
