@@ -5,6 +5,9 @@ class GooglePlacesService {
     constructor() {
         this.client = new Client({});
         this.apiKey = process.env.GOOGLE_PLACES_API_KEY;
+        // Add cache for search results
+        this.cache = new Map();
+        this.cacheDuration = 30 * 60 * 1000; // 30 minutes
     }
 
     /**
@@ -65,6 +68,21 @@ class GooglePlacesService {
 
     async searchNearbyPlaces(query, location, radius = 5000, type = null) {
         try {
+            // Add search ranking parameters
+            const rankByParams = {
+                rating: true,           // Consider place rating
+                userRatingsTotal: true, // Consider number of ratings
+                prominence: true        // Consider place prominence
+            };
+
+            // Clean and enhance the search query
+            const enhancedQuery = this.enhanceSearchQuery(query, type);
+            
+            // Get cached results if available
+            const cacheKey = `${enhancedQuery}-${location}-${radius}-${type}`;
+            const cachedResults = this.getCachedResults(cacheKey);
+            if (cachedResults) return cachedResults;
+
             // Extract postal code from location if present
             const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
             const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
@@ -103,7 +121,8 @@ class GooglePlacesService {
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            return response.data.results.map(place => ({
+            // Enhanced result processing
+            const results = response.data.results.map(place => ({
                 name: place.name,
                 address: place.formatted_address,
                 rating: place.rating || 0,
@@ -112,17 +131,112 @@ class GooglePlacesService {
                 location: place.geometry.location,
                 placeId: place.place_id,
                 priceLevel: place.price_level,
-                openNow: place.opening_hours?.open_now
+                openNow: place.opening_hours?.open_now,
+                photos: place.photos?.map(photo => photo.photo_reference) || [],
+                relevanceScore: this.calculateRelevanceScore(place, query)
             }));
+
+            // Sort results by relevance score
+            const sortedResults = this.sortByRelevance(results);
+
+            // Cache the results
+            this.cacheResults(cacheKey, sortedResults);
+
+            return sortedResults;
         } catch (error) {
             console.error('Error searching places:', error.message);
             return [];
         }
     }
 
+    // New helper methods for enhanced search functionality
+    enhanceSearchQuery(query, type) {
+        // Remove special characters and normalize spaces
+        let enhancedQuery = query.trim().toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+
+        // Add type-specific keywords
+        if (type === 'restaurant') {
+            enhancedQuery += ' restaurante comida';
+        } else if (type === 'tourist_attraction') {
+            enhancedQuery += ' ponto turístico atração';
+        }
+
+        return enhancedQuery;
+    }
+
+    calculateRelevanceScore(place, query) {
+        let score = 0;
+        
+        // Rating score (0-5 points)
+        score += place.rating || 0;
+        
+        // Number of ratings weight (0-2 points)
+        score += Math.min(place.user_ratings_total / 1000, 2);
+        
+        // Name relevance (0-3 points)
+        if (place.name.toLowerCase().includes(query.toLowerCase())) {
+            score += 3;
+        }
+        
+        // Open now bonus (2 points)
+        if (place.opening_hours?.open_now) {
+            score += 2;
+        }
+
+        return score;
+    }
+
+    sortByRelevance(results) {
+        return results.sort((a, b) => b.relevanceScore - a.relevanceScore);
+    }
+
+    getCachedResults(key) {
+        const cached = this.cache.get(key);
+        if (cached && Date.now() - cached.timestamp < this.cacheDuration) {
+            return cached.data;
+        }
+        return null;
+    }
+
+    cacheResults(key, data) {
+        this.cache.set(key, {
+            data,
+            timestamp: Date.now()
+        });
+    }
+
+    // Enhance getPlaceDetails to include more information
     async getPlaceDetails(placeId) {
         try {
-            const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,formatted_phone_number,website,opening_hours,price_level,rating,reviews&language=pt-BR&key=${this.apiKey}`;
+            const fields = [
+                'name',
+                'formatted_address',
+                'formatted_phone_number',
+                'website',
+                'opening_hours',
+                'price_level',
+                'rating',
+                'reviews',
+                'photos',
+                'editorial_summary',
+                'current_opening_hours',
+                'business_status',
+                'wheelchair_accessible_entrance',
+                'serves_vegetarian_food',
+                'serves_wine',
+                'serves_beer',
+                'delivery',
+                'dine_in',
+                'takeout'
+            ].join(',');
+
+            const url = `https://maps.googleapis.com/maps/api/place/details/json?` +
+                `place_id=${placeId}` +
+                `&fields=${fields}` +
+                `&language=pt-BR` +
+                `&key=${this.apiKey}`;
             
             const response = await axios.get(url);
 
@@ -134,66 +248,6 @@ class GooglePlacesService {
         } catch (error) {
             console.error('Error getting place details:', error.message);
             return null;
-        }
-    }
-
-    // Helper method to get restaurants near a location
-    async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
-        const query = cuisine ? `${cuisine} restaurants` : 'restaurants';
-        return this.searchNearbyPlaces(query, location, radius, 'restaurant');
-    }
-
-    // Helper method to get attractions near a location
-    async getNearbyAttractions(location, radius = 5000) {
-        return this.searchNearbyPlaces('attractions', location, radius, 'tourist_attraction');
-    }
-
-    // Helper method to get transportation options
-    async getTransportationOptions(location, radius = 3000) {
-        try {
-            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
-            const results = {};
-            
-            // Extract postal code from location if present
-            const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
-            const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
-            
-            // Format location with postal code for better geocoding
-            const formattedLocation = postalCode 
-                ? this.formatLocationWithPostalCode(location, postalCode)
-                : location;
-            
-            // Get coordinates first
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedLocation)}&key=${this.apiKey}`;
-            const geocodeResponse = await axios.get(geocodeUrl);
-            
-            if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
-                throw new Error(`Could not find coordinates for location: ${formattedLocation}`);
-            }
-
-            const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
-            
-            // Get each transport type
-            for (const type of transportTypes) {
-                const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${radius}&type=${type}&language=pt-BR&key=${this.apiKey}`;
-                const response = await axios.get(url);
-                
-                if (response.data.status === 'OK') {
-                    results[type] = response.data.results.map(place => ({
-                        name: place.name,
-                        address: place.vicinity,
-                        location: place.geometry.location,
-                        placeId: place.place_id
-                    }));
-                } else {
-                    results[type] = [];
-                }
-            }
-            
-            return results;
-        } catch (error) {
-            console.error('Error getting transportation options:', error.message);
-            return {};
         }
     }
 }

@@ -42,7 +42,7 @@ function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, catego
     if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
-        **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}  
         **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
         **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
     } else if (isAmenityQuery) {
@@ -94,7 +94,7 @@ function buildSystemPrompt(accommodationInfo) {
         ? accommodationInfo.amenities.join(', ')
         : accommodationInfo.amenities || 'Informação não disponível';
 
-    return `Você é o assistente virtual do alojamento "${accommodationInfo.name}" localizado em ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}.
+    return `Você é o assistente virtual do alojamento "${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}" localizado em ${accommodationInfo.country}.
 
 Seu objetivo é fornecer informações precisas e úteis para os hóspedes, respondendo suas dúvidas sobre:
 1. O alojamento e suas comodidades
@@ -135,10 +135,9 @@ Comodidades: ${amenities}
 Regras da casa: ${houseRules}
 
 DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
-- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização
+- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização 
 - Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
 - Recomende apenas lugares reais e conhecidos com base em: ${accommodationInfo.street} ${accommodationInfo.district || ''} ${accommodationInfo.city} ${accommodationInfo.postal_code}
-- Priorize lugares famosos, bem avaliados e populares na região
 - Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
 - Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
 - Para serviços, mencione o tipo de serviço e horário de funcionamento típico
