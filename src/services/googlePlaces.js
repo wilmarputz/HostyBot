@@ -7,7 +7,7 @@ class GooglePlacesService {
         this.apiKey = process.env.GOOGLE_PLACES_API_KEY;
         // Add cache for search results
         this.cache = new Map();
-        this.cacheDuration = 30 * 60 * 1000; // 30 minutes
+        this.cacheDuration = 10 * 60 * 1000; // 10 minutes
     }
 
     /**
@@ -107,22 +107,39 @@ class GooglePlacesService {
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
             console.log(`Found coordinates: ${lat}, ${lng}`);
             
-            // Build search URL
-            let searchUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&location=${lat},${lng}&radius=${radius}&language=pt-BR&key=${this.apiKey}`;
+            // Build search URL with rankBy=distance
+            let searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
             
             if (type) {
                 searchUrl += `&type=${type}`;
             }
             
-            const response = await axios.get(searchUrl);
+            let response = await axios.get(searchUrl);
+            
+            // Implement fallback if no results found
+            if (response.data.results.length === 0 && type) {
+                // Try again without type restriction
+                searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+                response = await axios.get(searchUrl);
+            }
             
             if (response.data.status !== 'OK') {
                 console.error('Places API error:', response.data);
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            // Enhanced result processing
-            const results = response.data.results.map(place => ({
+            // Calculate distances and filter results within radius
+            const results = response.data.results
+                .filter(place => {
+                    const distance = this.calculateDistance(
+                        lat,
+                        lng,
+                        place.geometry.location.lat,
+                        place.geometry.location.lng
+                    );
+                    return distance <= radius;
+                })
+                .map(place => ({
                 name: place.name,
                 address: place.formatted_address,
                 rating: place.rating || 0,
@@ -133,7 +150,7 @@ class GooglePlacesService {
                 priceLevel: place.price_level,
                 openNow: place.opening_hours?.open_now,
                 photos: place.photos?.map(photo => photo.photo_reference) || [],
-                relevanceScore: this.calculateRelevanceScore(place, query)
+                relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
             }));
 
             // Sort results by relevance score
@@ -166,22 +183,54 @@ class GooglePlacesService {
         return enhancedQuery;
     }
 
-    calculateRelevanceScore(place, query) {
+    calculateRelevanceScore(place, query, originLat, originLng) {
         let score = 0;
         
-        // Rating score (0-5 points)
-        score += place.rating || 0;
+        // Distance score (0-15 points) - Increased weight for distance
+        const distance = this.calculateDistance(
+            originLat,
+            originLng,
+            place.geometry.location.lat,
+            place.geometry.location.lng
+        );
         
-        // Number of ratings weight (0-2 points)
-        score += Math.min(place.user_ratings_total / 1000, 2);
-        
-        // Name relevance (0-3 points)
-        if (place.name.toLowerCase().includes(query.toLowerCase())) {
+        if (distance <= 500) { // Within 500m
+            score += 15;
+        } else if (distance <= 1000) { // Within 1km
+            score += 12;
+        } else if (distance <= 2000) { // Within 2km
+            score += 9;
+        } else if (distance <= 3000) { // Within 3km
+            score += 6;
+        } else if (distance <= 4000) { // Within 4km
             score += 3;
         }
-        
-        // Open now bonus (2 points)
+
+        // Open now bonus (5 points) - Higher priority for open restaurants
         if (place.opening_hours?.open_now) {
+            score += 5;
+        }
+
+        // Rating score (0-4 points) - Adjusted weight
+        if (place.rating) {
+            if (place.rating >= 4.5) score += 4;
+            else if (place.rating >= 4.0) score += 3;
+            else if (place.rating >= 3.5) score += 2;
+            else if (place.rating >= 3.0) score += 1;
+        }
+        
+        // Number of ratings weight (0-3 points) - Adjusted for reliability
+        const ratingCount = place.user_ratings_total || 0;
+        if (ratingCount >= 1000) score += 3;
+        else if (ratingCount >= 500) score += 2;
+        else if (ratingCount >= 100) score += 1;
+        
+        // Name relevance (3 points) - Maintained weight for exact matches
+        const normalizedQuery = query.toLowerCase().trim();
+        const normalizedName = place.name.toLowerCase().trim();
+        if (normalizedName === normalizedQuery) {
+            score += 3;
+        } else if (normalizedName.includes(normalizedQuery)) {
             score += 2;
         }
 
@@ -190,6 +239,21 @@ class GooglePlacesService {
 
     sortByRelevance(results) {
         return results.sort((a, b) => b.relevanceScore - a.relevanceScore);
+    }
+
+    calculateDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371e3; // Earth's radius in meters
+        const φ1 = lat1 * Math.PI/180;
+        const φ2 = lat2 * Math.PI/180;
+        const Δφ = (lat2-lat1) * Math.PI/180;
+        const Δλ = (lon2-lon1) * Math.PI/180;
+
+        const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+                Math.cos(φ1) * Math.cos(φ2) *
+                Math.sin(Δλ/2) * Math.sin(Δλ/2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+        return R * c; // Distance in meters
     }
 
     getCachedResults(key) {
@@ -202,8 +266,32 @@ class GooglePlacesService {
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
         try {
-            const query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
-            const results = await this.searchNearbyPlaces(query, location, radius, 'restaurant');
+            let query = 'restaurante';
+            let type = 'restaurant';
+            
+            if (cuisine) {
+                // Map common cuisine types to Google Places types
+                const cuisineTypes = {
+                    'japonesa': ['japanese_restaurant'],
+                    'italiana': ['italian_restaurant'],
+                    'chinesa': ['chinese_restaurant'],
+                    'pizza': ['pizzeria'],
+                    'hamburguer': ['hamburger_restaurant'],
+                    'vegetariana': ['vegetarian_restaurant'],
+                    'vegana': ['vegan_restaurant'],
+                    'indiana': ['indian_restaurant'],
+                    'mexicana': ['mexican_restaurant'],
+                    'brasileira': ['brazilian_restaurant']
+                };
+
+                const cuisineLower = cuisine.toLowerCase();
+                if (cuisineTypes[cuisineLower]) {
+                    type = cuisineTypes[cuisineLower][0];
+                }
+                query = `restaurante ${cuisine}`;
+            }
+
+            const results = await this.searchNearbyPlaces(query, location, radius, type);
             
             return results.map(place => ({
                 name: place.name,

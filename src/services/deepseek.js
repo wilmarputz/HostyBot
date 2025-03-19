@@ -43,8 +43,7 @@ function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, catego
     if (isRestaurantQuery) {
         categoryInfo = `🍽️ **Informações de Restaurantes:**
         **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
-        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`;
     } else if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
