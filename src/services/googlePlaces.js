@@ -266,9 +266,28 @@ class GooglePlacesService {
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
         try {
-            let query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
+            let query = 'restaurante';
             let type = 'restaurant';
             
+            // If cuisine is specified, use it to refine the search
+            if (cuisine) {
+                // Map cuisine types to appropriate search terms
+                const cuisineMap = {
+                    'brasileira': 'restaurante brasileiro comida brasileira feijoada churrascaria',
+                    'italiana': 'restaurante italiano pizza pasta',
+                    'japonesa': 'restaurante japonês sushi',
+                    'chinesa': 'restaurante chinês comida chinesa',
+                    'indiana': 'restaurante indiano comida indiana',
+                    'mexicana': 'restaurante mexicano comida mexicana',
+                    'portuguesa': 'restaurante português comida portuguesa',
+                    'vegetariana': 'restaurante vegetariano vegano',
+                    'açaí': 'açaí açaí bowl'
+                };
+                
+                query = cuisineMap[cuisine.toLowerCase()] || `restaurante ${cuisine}`;
+            }
+
+            console.log(`Searching for restaurants with query: ${query}`);
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
             // Get detailed information for each place
@@ -284,15 +303,36 @@ class GooglePlacesService {
                         openNow: details?.current_opening_hours?.open_now || place.opening_hours?.open_now,
                         phoneNumber: details?.formatted_phone_number,
                         website: details?.website,
-                        delivery: details?.delivery || false,
-                        dineIn: details?.dine_in || false,
-                        takeout: details?.takeout || false,
-                        photos: place.photos?.map(photo => photo.photo_reference) || []
+                        types: place.types,
+                        relevanceScore: this.calculateRelevanceScore(place, query, location)
                     };
                 })
             );
     
-            return this.sortByRelevance(detailedResults);
+            // Additional filtering for cuisine type if specified
+            let filteredResults = detailedResults;
+            if (cuisine) {
+                // Create a regex pattern for the cuisine keywords
+                const cuisineKeywords = cuisine.toLowerCase().split(/\s+/);
+                const cuisinePattern = new RegExp(cuisineKeywords.join('|'), 'i');
+                
+                // Filter results that match the cuisine in name or types
+                filteredResults = detailedResults.filter(place => {
+                    const nameMatch = cuisinePattern.test(place.name.toLowerCase());
+                    const typesMatch = place.types && place.types.some(type => 
+                        cuisinePattern.test(type.replace(/_/g, ' '))
+                    );
+                    return nameMatch || typesMatch;
+                });
+                
+                // If filtering removed too many results, fall back to the original results
+                if (filteredResults.length < 2 && detailedResults.length > 0) {
+                    console.log('Too few results after cuisine filtering, using original results');
+                    filteredResults = detailedResults;
+                }
+            }
+
+            return this.sortByRelevance(filteredResults);
         } catch (error) {
             console.error('Error getting nearby restaurants:', error);
             throw error;
