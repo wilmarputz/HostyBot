@@ -34,16 +34,49 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     🌎 **Idiomas Suportados:** ${accommodationInfo.languages?.join(', ') || 'Português'}`;
 }
 
-function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
+async function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
     const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
     const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia/i.test(prompt.toLowerCase());
     
     let categoryInfo = '';
     
     if (isRestaurantQuery) {
-        categoryInfo = `🍽️ **Informações de Restaurantes:**
-        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`;
+        try {
+            // Extract cuisine type from the prompt
+            const cuisineMatch = prompt.toLowerCase().match(/comida\s+(\w+)|culinária\s+(\w+)|restaurante\s+(\w+)/);
+            const cuisine = cuisineMatch ? cuisineMatch[1] : null;
+            
+            // Get nearby restaurants using Google Places API
+            const placesData = await googlePlaces.getNearbyRestaurants(accommodationInfo.fullAddress, 3000, cuisine);
+            
+            if (placesData && placesData.length > 0) {
+                categoryInfo = '🍽️ Aqui estão algumas sugestões de restaurantes próximos:\n\n';
+                
+                placesData.slice(0, 3).forEach((place, index) => {
+                    const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
+                    const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
+                    const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
+                    
+                    categoryInfo += `${index + 1}. ${place.name}\n`;
+                    categoryInfo += `📍 ${place.address || 'Endereço não disponível'}\n`;
+                    categoryInfo += `⭐ ${rating}${reviews}\n`;
+                    categoryInfo += `💰 Faixa de preço: ${price}\n`;
+                    
+                    if (place.openNow !== undefined) {
+                        categoryInfo += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                    }
+                    
+                    categoryInfo += '\n';
+                });
+
+                categoryInfo += '⚠️ Verifique os horários e disponibilidade antes de visitar.\n';
+            } else {
+                categoryInfo = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
+            }
+        } catch (error) {
+            console.error('Error fetching restaurant data:', error);
+            categoryInfo = '❌ Desculpe, ocorreu um erro ao buscar informações sobre restaurantes.';
+        }
     } else if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
