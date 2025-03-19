@@ -269,6 +269,14 @@ async function generateResponse(prompt, accommodationInfo) {
 
         // Handle transport queries
         if (isRestaurantQuery) {
+            const restaurants = await googlePlaces.getNearbyRestaurants(location, radius, cuisine);
+            if (restaurants && restaurants.length > 0) {
+                enhancedPrompt = `🍽️ Aqui estão algumas sugestões de restaurantes próximos:\n\n`;
+                restaurants.slice(0, 3).forEach(restaurant => {
+                    enhancedPrompt += `${restaurant.formattedDisplay}\n\n`;
+                });
+            }
+        }
         categoryInfo = `🍽️ **Informações de Restaurantes:**
         **Pergunta sobre:** Restaurantes, gastronomia, alimentação
         **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
