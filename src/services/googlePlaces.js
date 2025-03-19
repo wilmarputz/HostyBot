@@ -266,45 +266,33 @@ class GooglePlacesService {
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
         try {
-            let query = 'restaurante';
+            let query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
             let type = 'restaurant';
             
-            if (cuisine) {
-                // Map common cuisine types to Google Places types
-                const cuisineTypes = {
-                    'japonesa': ['japanese_restaurant'],
-                    'italiana': ['italian_restaurant'],
-                    'chinesa': ['chinese_restaurant'],
-                    'pizza': ['pizzeria'],
-                    'hamburguer': ['hamburger_restaurant'],
-                    'vegetariana': ['vegetarian_restaurant'],
-                    'vegana': ['vegan_restaurant'],
-                    'indiana': ['indian_restaurant'],
-                    'mexicana': ['mexican_restaurant'],
-                    'brasileira': ['brazilian_restaurant']
-                };
-
-                const cuisineLower = cuisine.toLowerCase();
-                if (cuisineTypes[cuisineLower]) {
-                    type = cuisineTypes[cuisineLower][0];
-                }
-                query = `restaurante ${cuisine}`;
-            }
-
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
-            return results.map(place => ({
-                name: place.name,
-                address: place.formatted_address || 'Endereço não disponível',
-                rating: place.rating || 0,
-                userRatingsTotal: place.user_ratings_total || 0,
-                priceLevel: place.price_level,
-                types: place.types,
-                location: place.geometry.location,
-                placeId: place.place_id,
-                openNow: place.opening_hours?.open_now,
-                photos: place.photos?.map(photo => photo.photo_reference) || []
-            }));
+            // Get detailed information for each place
+            const detailedResults = await Promise.all(
+                results.map(async place => {
+                    const details = await this.getPlaceDetails(place.place_id);
+                    return {
+                        name: place.name,
+                        address: details?.formatted_address || place.vicinity || 'Endereço não disponível',
+                        rating: place.rating || 0,
+                        userRatingsTotal: place.user_ratings_total || 0,
+                        priceLevel: details?.price_level || place.price_level,
+                        openNow: details?.current_opening_hours?.open_now || place.opening_hours?.open_now,
+                        phoneNumber: details?.formatted_phone_number,
+                        website: details?.website,
+                        delivery: details?.delivery || false,
+                        dineIn: details?.dine_in || false,
+                        takeout: details?.takeout || false,
+                        photos: place.photos?.map(photo => photo.photo_reference) || []
+                    };
+                })
+            );
+    
+            return this.sortByRelevance(detailedResults);
         } catch (error) {
             console.error('Error getting nearby restaurants:', error);
             throw error;
@@ -328,6 +316,24 @@ class GooglePlacesService {
         } catch (error) {
             console.error('Error getting nearby attractions:', error);
             throw error;
+        }
+    }
+
+    async getPlaceDetails(placeId) {
+        try {
+            const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,formatted_phone_number,website,current_opening_hours,delivery,dine_in,takeout&language=pt-BR&key=${this.apiKey}`;
+            
+            const response = await axios.get(detailsUrl);
+            
+            if (response.data.status !== 'OK') {
+                console.error('Place Details API error:', response.data);
+                return null;
+            }
+            
+            return response.data.result;
+        } catch (error) {
+            console.error('Error getting place details:', error);
+            return null;
         }
     }
 
