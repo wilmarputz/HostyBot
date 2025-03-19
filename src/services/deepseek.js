@@ -193,28 +193,28 @@ async function generateResponse(prompt, accommodationInfo) {
                 const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
 
                 if (placesData && placesData.length > 0) {
-                    enhancedPrompt += '\n\nOlá! Aqui estão algumas sugestões de restaurantes próximos onde você pode saborear um delicioso bacalhau 🐟:\n';
+                    enhancedPrompt += '\n\n🍽️ Restaurantes próximos ao seu local:\n';
                     placesData.slice(0, 3).forEach((place, index) => {
-                        enhancedPrompt += `\n🏠 *${place.name}*\n`;
-                        if (place.types && place.types.length > 0) {
-                            const formattedTypes = place.types
-                                .map(type => type.replace(/_/g, ' ').toLowerCase())
-                                .filter(type => !['restaurant', 'food', 'point_of_interest', 'establishment'].includes(type))
-                                .map(type => type.charAt(0).toUpperCase() + type.slice(1));
-                            if (formattedTypes.length > 0) {
-                                enhancedPrompt += `• Especializado em ${formattedTypes.join(', ')}\n`;
-                            }
+                        enhancedPrompt += `\n🏠 ${place.name}\n`;
+                        if (place.address) {
+                            enhancedPrompt += `📍 ${place.address}\n`;
+                        }
+                        if (place.rating !== undefined && place.userRatingsTotal !== undefined) {
+                            enhancedPrompt += `⭐ ${place.rating.toFixed(1)} (${place.userRatingsTotal} avaliações)\n`;
                         }
                         if (place.priceLevel !== undefined) {
-                            const priceRange = Array(place.priceLevel + 1).join('$');
-                            enhancedPrompt += `• Faixa de preço: ${priceRange}\n`;
+                            const priceIndicator = ['Econômico', 'Moderado', 'Intermediário', 'Alto custo', 'Luxuoso'][place.priceLevel] || '';
+                            if (priceIndicator) {
+                                enhancedPrompt += `💰 ${priceIndicator}\n`;
+                            }
                         }
-                        enhancedPrompt += `📍 A cerca de ${Math.round((place.distance || 1.5) * 10) / 10} km do alojamento\n`;
                         if (place.openNow !== undefined) {
-                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '⏰ Fechado'}\n`;
                         }
                     });
-                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
+                    enhancedPrompt += '\n📱 Sugerimos consultar o Google Maps para mais detalhes sobre horários e disponibilidade atual.'
+                } else {
+                    enhancedPrompt += '\n\n🍽️ Desculpe, não encontrei restaurantes próximos com as características solicitadas. Sugerimos consultar o Google Maps para mais opções.'
                 }
             } catch (error) {
                 console.error('Error fetching restaurant data:', error);
