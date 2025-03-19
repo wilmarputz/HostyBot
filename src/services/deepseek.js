@@ -201,22 +201,26 @@ async function generateResponse(prompt, accommodationInfo) {
                 if (placesData && placesData.length > 0) {
                     enhancedPrompt += '\n\n🍽️ Restaurantes próximos ao seu local:\n';
                     placesData.slice(0, 3).forEach((place, index) => {
-                        enhancedPrompt += `\n🏠 ${place.name}\n`;
-                        if (place.address) {
-                            enhancedPrompt += `📍 ${place.address}\n`;
-                        }
-                        if (place.rating !== undefined && place.userRatingsTotal !== undefined) {
-                            enhancedPrompt += `⭐ ${place.rating.toFixed(1)} (${place.userRatingsTotal} avaliações)\n`;
+                        enhancedPrompt += `\n• ${place.name}`;
+                        if (place.types && place.types.length > 0) {
+                            const cuisineType = place.types
+                                .filter(type => !['restaurant', 'food', 'point_of_interest', 'establishment'].includes(type))
+                                .map(type => type.replace(/_/g, ' '))
+                                .join(', ');
+                            if (cuisineType) {
+                                enhancedPrompt += `\n  Tipo de cozinha: ${cuisineType}`;
+                            }
                         }
                         if (place.priceLevel !== undefined) {
                             const priceIndicator = ['Econômico', 'Moderado', 'Intermediário', 'Alto custo', 'Luxuoso'][place.priceLevel] || '';
                             if (priceIndicator) {
-                                enhancedPrompt += `💰 ${priceIndicator}\n`;
+                                enhancedPrompt += `\n  Faixa de preço: ${priceIndicator}`;
                             }
                         }
-                        if (place.openNow !== undefined) {
-                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '⏰ Fechado'}\n`;
+                        if (place.address) {
+                            enhancedPrompt += `\n  Endereço: ${place.address}`;
                         }
+                        enhancedPrompt += '\n'
                     });
                     enhancedPrompt += '\n📱 Sugerimos consultar o Google Maps para mais detalhes sobre horários e disponibilidade atual.'
                 } else {
