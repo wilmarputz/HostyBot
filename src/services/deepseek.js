@@ -191,7 +191,6 @@ async function generateResponse(prompt, accommodationInfo) {
         let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
 
         // Handle restaurant queries
-        // Inside generateResponse function, update the restaurant query handling
         if (isRestaurantQuery) {
             try {
                 const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
@@ -199,42 +198,19 @@ async function generateResponse(prompt, accommodationInfo) {
                 const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
         
                 if (placesData && placesData.length > 0) {
-                    enhancedPrompt = `🍽️ Encontrei alguns restaurantes brasileiros próximos a você:\n\n`;
-                    
+                    enhancedPrompt = `🍽️ Aqui estão algumas sugestões de restaurantes próximos:\n\n`;
                     placesData.slice(0, 3).forEach((place, index) => {
-                        const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
-                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
-                        const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
-                        
-                        enhancedPrompt += `${index + 1}. *${place.name}* - ${rating}${reviews}\n`;
-                        enhancedPrompt += `📍 ${place.address}\n`;
-                        enhancedPrompt += `💰 Faixa de preço: ${price}\n`;
-                        
-                        if (place.openNow !== undefined) {
-                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
-                        }
-                        
-                        const services = [];
-                        if (place.delivery) services.push('Delivery');
-                        if (place.dineIn) services.push('Refeição no local');
-                        if (place.takeout) services.push('Para viagem');
-                        
-                        if (services.length > 0) {
-                            enhancedPrompt += `🛍️ Serviços: ${services.join(', ')}\n`;
-                        }
-                        
-                        if (place.phoneNumber) {
-                            enhancedPrompt += `📞 ${place.phoneNumber}\n`;
-                        }
-                        
-                        enhancedPrompt += '\n';
+                        enhancedPrompt += `${index + 1}. *${place.name}*\n`;
+                        enhancedPrompt += `🌟 ${place.rating ? place.rating.toFixed(1) : 'Novo'} ★\n`;
+                        enhancedPrompt += `💰 Faixa de preço: ${'€'.repeat(place.priceLevel || 2)}\n`;
+                        enhancedPrompt += `📍 ${place.address}\n\n`;
                     });
-        
+
                     enhancedPrompt += '\n⚠️ *Aviso Importante*\n';
                     enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
                     enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n';
                 } else {
-                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes brasileiros próximos neste momento.';
+                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
                 }
             } catch (error) {
                 console.error('Error in restaurant query:', error);
@@ -268,20 +244,7 @@ async function generateResponse(prompt, accommodationInfo) {
         }
 
         // Handle transport queries
-        if (isRestaurantQuery) {
-            const restaurants = await googlePlaces.getNearbyRestaurants(location, radius, cuisine);
-            if (restaurants && restaurants.length > 0) {
-                enhancedPrompt = `🍽️ Aqui estão algumas sugestões de restaurantes próximos:\n\n`;
-                restaurants.slice(0, 3).forEach(restaurant => {
-                    enhancedPrompt += `${restaurant.formattedDisplay}\n\n`;
-                });
-            }
-        }
-        categoryInfo = `🍽️ **Informações de Restaurantes:**
-        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
-        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
-    } else if (isTransportQuery) {
+        if (isTransportQuery) {
             try {
                 const transportData = await googlePlaces.getTransportationOptions(location);
 
