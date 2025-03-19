@@ -148,7 +148,7 @@ class GooglePlacesService {
                 location: place.geometry.location,
                 placeId: place.place_id,
                 priceLevel: place.price_level,
-                openNow: place.opening_hours?.open_now,
+                openNow: place.opening_hours?.open_now || place.opening_hours?.open_now,
                 photos: place.photos?.map(photo => photo.photo_reference) || [],
                 relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
             }));
@@ -266,12 +266,85 @@ class GooglePlacesService {
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
         try {
-            let query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
+            let query = 'restaurante';
             let type = 'restaurant';
             
+            // Extract cuisine type from the query if present
+            if (cuisine) {
+                // Map common cuisine keywords to search terms
+                const cuisineMap = {
+                    'brasileira': ['restaurante brasileiro', 'comida brasileira', 'feijoada', 'churrascaria', 'tapioca', 'pao de queijo', 'acaraje', 'moqueca'],
+                    'japonesa': ['restaurante japones', 'sushi', 'japanese', 'sashimi', 'temaki', 'ramen', 'yakitori'],
+                    'italiana': ['restaurante italiano', 'pizza', 'italian', 'pasta', 'trattoria', 'cantina italiana', 'pizzaria'],
+                    'chinesa': ['restaurante chines', 'chinese', 'dim sum', 'comida chinesa'],
+                    'portuguesa': ['restaurante portugues', 'tasca', 'marisqueira', 'bacalhau', 'comida portuguesa', 'pastelaria portuguesa'],
+                    'indiana': ['restaurante indiano', 'indian food', 'curry house', 'tandoori'],
+                    'mexicana': ['restaurante mexicano', 'mexican food', 'taqueria', 'tacos', 'burrito'],
+                    'thai': ['restaurante tailandes', 'thai food', 'pad thai'],
+                    'vegetariana': ['restaurante vegetariano', 'vegetarian', 'vegan', 'comida vegetariana'],
+                    'mediterranea': ['restaurante mediterraneo', 'mediterranean', 'greek food', 'comida grega', 'kebab'],
+                    'francesa': ['restaurante frances', 'french cuisine', 'bistro', 'brasserie'],
+                    'hamburger': ['hamburgueria', 'burger house', 'burger joint', 'hamburguer artesanal'],
+                    'frutos do mar': ['marisqueira', 'seafood', 'peixaria', 'restaurante de peixe', 'frutos do mar'],
+                    'cafeteria': ['cafe', 'coffee shop', 'pastelaria', 'padaria', 'brunch'],
+                    'steakhouse': ['churrascaria', 'steakhouse', 'churrasqueira', 'casa de carnes'],
+                    'fusion': ['fusion food', 'cozinha fusion', 'restaurante contemporaneo', 'modern cuisine']
+                };
+    
+                const cuisineTerms = cuisineMap[cuisine.toLowerCase()] || [cuisine];
+                // Search for all terms related to the cuisine
+                const results = await Promise.all(
+                    cuisineTerms.map(term => 
+                        this.searchNearbyPlaces(`${term}`, location, radius, type)
+                    )
+                );
+    
+                // Merge and filter unique results
+                const mergedResults = Array.from(
+                    new Map(
+                        results.flat().map(place => [place.place_id, place])
+                    ).values()
+                );
+    
+                // Get detailed information for filtered results
+                const detailedResults = await Promise.all(
+                    mergedResults.map(async place => {
+                        const details = await this.getPlaceDetails(place.place_id);
+                        return {
+                            name: place.name,
+                            address: details?.formatted_address || place.vicinity || 'Endereço não disponível',
+                            rating: place.rating || 0,
+                            userRatingsTotal: place.user_ratings_total || 0,
+                            priceLevel: details?.price_level || place.price_level,
+                            openNow: details?.current_opening_hours?.open_now || place.opening_hours?.open_now,
+                            phoneNumber: details?.formatted_phone_number,
+                            website: details?.website,
+                            delivery: details?.delivery || false,
+                            dineIn: details?.dine_in || false,
+                            takeout: details?.takeout || false,
+                            photos: place.photos?.map(photo => photo.photo_reference) || [],
+                            types: place.types || []
+                        };
+                    })
+                );
+    
+                // Filter results to match the cuisine type more accurately
+                const filteredResults = detailedResults.filter(place => {
+                    const placeName = place.name.toLowerCase();
+                    const placeTypes = place.types.map(t => t.toLowerCase());
+                    
+                    // Check if the place matches the cuisine type
+                    return cuisineTerms.some(term => 
+                        placeName.includes(term.toLowerCase()) ||
+                        placeTypes.some(t => t.includes(term.toLowerCase()))
+                    );
+                });
+    
+                return this.sortByRelevance(filteredResults);
+            }
+    
+            // If no specific cuisine type, return all restaurants
             const results = await this.searchNearbyPlaces(query, location, radius, type);
-            
-            // Get detailed information for each place
             const detailedResults = await Promise.all(
                 results.map(async place => {
                     const details = await this.getPlaceDetails(place.place_id);
@@ -287,7 +360,8 @@ class GooglePlacesService {
                         delivery: details?.delivery || false,
                         dineIn: details?.dine_in || false,
                         takeout: details?.takeout || false,
-                        photos: place.photos?.map(photo => photo.photo_reference) || []
+                        photos: place.photos?.map(photo => photo.photo_reference) || [],
+                        types: place.types || []
                     };
                 })
             );
