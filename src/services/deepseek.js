@@ -199,33 +199,42 @@ async function generateResponse(prompt, accommodationInfo) {
                 const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
         
                 if (placesData && placesData.length > 0) {
-                    enhancedPrompt = `🍽️ *Restaurantes encontrados próximos a você:*\n\n`;
+                    enhancedPrompt = `🍽️ Encontrei alguns restaurantes brasileiros próximos a você:\n\n`;
                     
                     placesData.slice(0, 3).forEach((place, index) => {
                         const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
+                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
                         const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
                         
-                        enhancedPrompt += `${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   🌟 ${rating}\n`;
-                        enhancedPrompt += `   💰 Faixa de preço: ${price}\n`;
-                        enhancedPrompt += `   📍 ${place.address || 'Endereço não disponível'}\n`;
+                        enhancedPrompt += `${index + 1}. *${place.name}* - ${rating}${reviews}\n`;
+                        enhancedPrompt += `📍 ${place.address}\n`;
+                        enhancedPrompt += `💰 Faixa de preço: ${price}\n`;
                         
                         if (place.openNow !== undefined) {
-                            enhancedPrompt += `   ${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                        }
+                        
+                        const services = [];
+                        if (place.delivery) services.push('Delivery');
+                        if (place.dineIn) services.push('Refeição no local');
+                        if (place.takeout) services.push('Para viagem');
+                        
+                        if (services.length > 0) {
+                            enhancedPrompt += `🛍️ Serviços: ${services.join(', ')}\n`;
                         }
                         
                         if (place.phoneNumber) {
-                            enhancedPrompt += `   📞 ${place.phoneNumber}\n`;
+                            enhancedPrompt += `📞 ${place.phoneNumber}\n`;
                         }
                         
                         enhancedPrompt += '\n';
                     });
         
-                    enhancedPrompt += '⚠️ *Aviso Importante*\n';
+                    enhancedPrompt += '\n⚠️ *Aviso Importante*\n';
                     enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
                     enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n';
                 } else {
-                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
+                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes brasileiros próximos neste momento.';
                 }
             } catch (error) {
                 console.error('Error in restaurant query:', error);
