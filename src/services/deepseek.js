@@ -142,15 +142,7 @@ DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
 - Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
 - Para serviços, mencione o tipo de serviço e horário de funcionamento típico
 - Evite mencionar lugares muito específicos ou pouco conhecidos sem ter certeza da existência
-- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos
-
-FORMATO PARA RECOMENDAÇÕES:
-Ao recomendar estabelecimentos (restaurantes, lojas, atrações), siga este formato:
-- Nome do estabelecimento (apenas lugares reais e conhecidos)
-- Tipo/categoria (restaurante, museu, parque, etc.)
-- Breve descrição (1-2 frases)
-- Faixa de preço ($ a $$$$$), quando aplicável
-- Observação: "Recomendamos verificar horários e disponibilidade atuais"`;
+- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
 }
 
 // Modify the generateResponse function to include Google Places data
