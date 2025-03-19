@@ -36,10 +36,16 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
 
 function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
     const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
+    const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia/i.test(prompt.toLowerCase());
     
     let categoryInfo = '';
     
-    if (isTransportQuery) {
+    if (isRestaurantQuery) {
+        categoryInfo = `🍽️ **Informações de Restaurantes:**
+        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
+        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
+    } else if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
         **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}  
@@ -247,7 +253,12 @@ async function generateResponse(prompt, accommodationInfo) {
         }
 
         // Handle transport queries
-        if (isTransportQuery) {
+        if (isRestaurantQuery) {
+        categoryInfo = `🍽️ **Informações de Restaurantes:**
+        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
+        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
+    } else if (isTransportQuery) {
             try {
                 const transportData = await googlePlaces.getTransportationOptions(location);
 
