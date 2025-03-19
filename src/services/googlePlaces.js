@@ -308,26 +308,22 @@ class GooglePlacesService {
     
                 // Get detailed information for filtered results
                 const detailedResults = await Promise.all(
-                    mergedResults.map(async (place, index) => {
+                    mergedResults.map(async place => {
                         const details = await this.getPlaceDetails(place.place_id);
                         return {
                             name: place.name,
-                            formattedName: `${index + 1}. ${place.name}`,
-                            rating: place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo',
-                            priceLevel: details?.price_level || place.price_level,
-                            formattedPrice: '€'.repeat(details?.price_level || place.price_level || 2),
                             address: details?.formatted_address || place.vicinity || 'Endereço não disponível',
+                            rating: place.rating || 0,
+                            userRatingsTotal: place.user_ratings_total || 0,
+                            priceLevel: details?.price_level || place.price_level,
+                            openNow: details?.current_opening_hours?.open_now || place.opening_hours?.open_now,
                             phoneNumber: details?.formatted_phone_number,
                             website: details?.website,
                             delivery: details?.delivery || false,
                             dineIn: details?.dine_in || false,
                             takeout: details?.takeout || false,
                             photos: place.photos?.map(photo => photo.photo_reference) || [],
-                            types: place.types || [],
-                            formattedDisplay: `${index + 1}. ${place.name}
-                            🌟 ${place.rating ? place.rating.toFixed(1) : 'Novo'} ★
-                            💰 Faixa de preço: ${'€'.repeat(details?.price_level || place.price_level || 2)}
-                            📍 ${details?.formatted_address || place.vicinity || 'Endereço não disponível'}`
+                            types: place.types || []
                         };
                     })
                 );
