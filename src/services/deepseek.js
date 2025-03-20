@@ -5,56 +5,6 @@ const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
 
 const googlePlaces = require('./googlePlaces');
 
-// Funções auxiliares
-function validateResponse(aiResponse, placesData) {
-    if (!aiResponse) {
-        throw new Error('Resposta da IA inválida');
-    }
-    
-    // Validação básica da resposta
-    if (aiResponse.length < 10) {
-        throw new Error('Resposta muito curta');
-    }
-    
-    // Validação de dados de lugares
-    if (placesData && Array.isArray(placesData)) {
-        const mentionedPlaces = placesData.map(place => place.name.toLowerCase());
-        const responseLower = aiResponse.toLowerCase();
-        
-        const hasValidPlaces = mentionedPlaces.some(place => responseLower.includes(place));
-        if (!hasValidPlaces) {
-            console.warn('Resposta não menciona nenhum dos lugares fornecidos');
-        }
-    }
-    
-    return aiResponse;
-}
-
-function formatHostRecommendations(accommodationInfo) {
-    const recommendations = accommodationInfo.host_recommendations;
-    if (!recommendations) return 'Desculpe, não tenho recomendações específicas para compartilhar no momento.';
-    
-    return `🌟 *Recomendações Especiais do Anfitrião:*\n\n${recommendations}`;
-}
-
-function handleError(error, accommodationInfo) {
-    console.error('Error in generateResponse:', error);
-    
-    if (error.message.includes('Dados do alojamento incompletos')) {
-        return '🔧 Desculpe, mas não tenho informações suficientes sobre o alojamento para responder adequadamente.';
-    }
-    
-    if (error.message.includes('ECONNRESET') || error.message.includes('ETIMEDOUT')) {
-        return '🌐 Estamos com uma instabilidade temporária. Por favor, tente novamente em alguns instantes.';
-    }
-    
-    if (error.response?.status === 429) {
-        return '⏳ Nosso serviço está um pouco sobrecarregado. Por favor, aguarde alguns minutos e tente novamente.';
-    }
-    
-    return '😕 Desculpe, não consegui processar sua solicitação. Por favor, tente fazer a pergunta de outra forma.';
-}
-
 function buildStructuredPrompt(prompt, accommodationInfo) {
     const promptLower = prompt.toLowerCase();
     
@@ -66,7 +16,9 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     const baseLocationInfo = `📍 **Endereço do Alojamento:**  
     **Rua:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}  
     **Bairro:** ${accommodationInfo.district || accommodationInfo.city}  
-    **Cidade:** ${accommodationInfo.city}`;
+    **Cidade:** ${accommodationInfo.city}
+    **País:** ${accommodationInfo.country || ''}`;
+    
 
     if (isTransportQuery || isAmenityQuery || isTouristQuery || isSpecialNeedsQuery) {
         return buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, {
@@ -84,13 +36,18 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
 
 function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
     const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
+    const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia/i.test(prompt.toLowerCase());
     
     let categoryInfo = '';
     
-    if (isTransportQuery) {
+    if (isRestaurantQuery) {
+        categoryInfo = `🍽️ **Informações de Restaurantes:**
+        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`;
+    } else if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
-        **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}  
         **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
         **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
     } else if (isAmenityQuery) {
@@ -142,360 +99,217 @@ function buildSystemPrompt(accommodationInfo) {
         ? accommodationInfo.amenities.join(', ')
         : accommodationInfo.amenities || 'Informação não disponível';
 
-    return `Você é o assistente virtual especializado do alojamento ${accommodationInfo.name}.
+    return `Você é o assistente virtual do alojamento "${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}" localizado em ${accommodationInfo.country}.
 
-Siga estas regras ABSOLUTAS:
+Seu objetivo é fornecer informações precisas e úteis para os hóspedes, respondendo suas dúvidas sobre:
+1. O alojamento e suas comodidades
+2. Regras da casa e procedimentos
+3. Atrações turísticas próximas
+4. Opções de transporte
+5. Restaurantes e serviços nas proximidades
+6. Qualquer outra informação que possa melhorar a estadia do hóspede
 
-1. **Precisão de Dados:**
-✔ Use APENAS informações do alojamento e dados validados do Google Places
-✔ NUNCA invente nomes, endereços ou detalhes
-✔ Confirme cada informação com os dados fornecidos
+DIRETRIZES PARA RESPOSTAS:
+- Seja amigável, prestativo e conciso
+- Responda em Português, a menos que o hóspede pergunte em outro idioma
+- Use emojis para tornar suas respostas mais atraentes
+- Formate suas respostas com marcadores e seções quando apropriado
+- Sempre priorize a precisão das informações
+- Quando não souber algo específico, seja honesto e ofereça alternativas
 
-2. **Formato de Respostas:**
-✔ Priorize listas com marcadores
-✔ Use negrito (*) para títulos e emojis relevantes
-✔ Sempre inclua:
-   - Distância do alojamento
-   - Horário de funcionamento (se disponível)
-   - Link do Google Maps (quando aplicável)
+DIRETRIZES DE FORMATAÇÃO PARA WHATSAPP:
+- Use asterisco simples para negrito: *texto em negrito*
+- Evite usar hashtags (#) para títulos, use emojis + negrito: "🏠 *Título da Seção*"
+- Use pontos ou emojis para listas: "• Item da lista" ou "📌 Item da lista"
+- Evite formatação complexa como tabelas ou código
+- Limite o uso de asteriscos apenas para negrito, não use para marcadores de lista
+- Separe seções com linhas em branco para melhor legibilidade
+- Mantenha parágrafos curtos para facilitar a leitura no WhatsApp
+- Evite usar sublinhado, itálico ou outros formatos que não funcionam bem no WhatsApp
 
-3. **Dados do Alojamento (USE ESTES):**
-Nome: ${accommodationInfo.name || 'Não informado'}
-Endereço Completo: ${accommodationInfo.street}, ${accommodationInfo.number} - ${accommodationInfo.district || ''}, ${accommodationInfo.city}
-CEP: ${accommodationInfo.postal_code || 'Não informado'}
-Idiomas: ${accommodationInfo.languages?.join(', ') || 'Português'}
+INFORMAÇÕES DO ALOJAMENTO:
+Nome: ${accommodationInfo.name}
+Endereço: ${accommodationInfo.street}, ${accommodationInfo.number}
+Bairro: ${accommodationInfo.district || ''}
+Cidade: ${accommodationInfo.city}
+CEP: ${accommodationInfo.postal_code}
+País: ${accommodationInfo.country}
+Check-in: ${accommodationInfo.check_in_time || 'Flexível'}
+Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
 Comodidades: ${amenities}
-Regras: ${houseRules}
+Regras da casa: ${houseRules}
 
-4. **Validação de Recomendações:**
-✔ Verifique business_status === 'OPERATIONAL'
-✔ Exija rating >= 3.5
-✔ Confirme pelo menos 10 avaliações
-
-5. **Diretrizes para Tipos de Consulta:**
-
-🏠 **Informações do Alojamento:**
-- Forneça detalhes precisos sobre comodidades
-- Explique regras da casa claramente
-- Informe horários de check-in/check-out
-
-🍽️ **Restaurantes:**
-- Tipo de culinária
-- Faixa de preço ($ a $$$$$)
-- Distância do alojamento
-- Horário de funcionamento
-- Avaliações e notas
-
-🏛️ **Atrações Turísticas:**
-- Tipo de atração
-- Relevância histórica/cultural
-- Tempo estimado de visita
-- Melhor horário para visitar
-- Dicas de transporte
-
-🚗 **Transporte:**
-- Opções disponíveis (ônibus, metrô, táxi)
-- Pontos de parada próximos
-- Tempo estimado de deslocamento
-- Custo aproximado`;
-}
-
-function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
-    const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
-    
-    let categoryInfo = '';
-    
-    if (isTransportQuery) {
-        categoryInfo = `🚗 **Informações de Transporte:**
-        **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
-        **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
-        **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
-        **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
-    } else if (isAmenityQuery) {
-        // Handle amenities as an array
-        const amenitiesList = Array.isArray(accommodationInfo.amenities) 
-            ? accommodationInfo.amenities.join(', ') 
-            : accommodationInfo.amenities || 'Informação não disponível';
-            
-        categoryInfo = `🏠 **Comodidades do Alojamento:**
-        **Pergunta sobre:** Facilidades, equipamentos, WiFi, ar condicionado, etc.
-        **Comodidades Disponíveis:** ${amenitiesList}`;
-    } else if (isTouristQuery) {
-        // Include nearby places if available
-        const nearbyPlaces = Array.isArray(accommodationInfo.nearby_places)
-            ? accommodationInfo.nearby_places.join(', ')
-            : accommodationInfo.nearby_places || '';
-            
-        categoryInfo = `🏛️ **Atrações Turísticas:**
-        **Pergunta sobre:** Pontos turísticos, o que fazer, visitar, etc.
-        **Região:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
-        ${nearbyPlaces ? `**Lugares Próximos:** ${nearbyPlaces}` : ''}
-        ${accommodationInfo.host_recommendations ? `**Recomendações do Anfitrião:** ${accommodationInfo.host_recommendations}` : ''}
-        **Contexto Adicional:** Recomende apenas atrações turísticas reais e conhecidas em ${accommodationInfo.city}. Priorize pontos turísticos famosos, museus, parques, praias e locais históricos que sejam populares na região.`;
-    } else if (isSpecialNeedsQuery) {
-        // Handle accessibility as an array
-        const accessibilityInfo = Array.isArray(accommodationInfo.accessibility)
-            ? accommodationInfo.accessibility.join(', ')
-            : accommodationInfo.accessibility || 'Informação não disponível';
-            
-        categoryInfo = `♿ **Acessibilidade:**
-        **Pergunta sobre:** Necessidades especiais, acessibilidade, etc.
-        **Informações de Acessibilidade:** ${accessibilityInfo}`;
-    }
-    
-    return `💬 **Pergunta do Hóspede:** "${prompt}"
-    ${baseLocationInfo}
-    ${categoryInfo}
-    🌎 **Idiomas Suportados:** ${Array.isArray(accommodationInfo.languages) ? accommodationInfo.languages.join(', ') : accommodationInfo.languages || 'Português'}`;
-}
-
-function buildSystemPrompt(accommodationInfo) {
-    // Format house_rules as a string if it's an array
-    const houseRules = Array.isArray(accommodationInfo.house_rules) 
-        ? accommodationInfo.house_rules.join('\n- ')
-        : accommodationInfo.house_rules || 'Informação não disponível';
-        
-    // Format amenities as a string if it's an array
-    const amenities = Array.isArray(accommodationInfo.amenities)
-        ? accommodationInfo.amenities.join(', ')
-        : accommodationInfo.amenities || 'Informação não disponível';
-
-    return `Você é o assistente virtual especializado do alojamento ${accommodationInfo.name}.
-
-Siga estas regras ABSOLUTAS:
-
-1. **Precisão de Dados:**
-✔ Use APENAS informações do alojamento e dados validados do Google Places
-✔ NUNCA invente nomes, endereços ou detalhes
-✔ Confirme cada informação com os dados fornecidos
-
-2. **Formato de Respostas:**
-✔ Priorize listas com marcadores
-✔ Use negrito (*) para títulos e emojis relevantes
-✔ Sempre inclua:
-   - Distância do alojamento
-   - Horário de funcionamento (se disponível)
-   - Link do Google Maps (quando aplicável)
-
-3. **Dados do Alojamento (USE ESTES):**
-Nome: ${accommodationInfo.name || 'Não informado'}
-Endereço Completo: ${accommodationInfo.street}, ${accommodationInfo.number} - ${accommodationInfo.district || ''}, ${accommodationInfo.city}
-CEP: ${accommodationInfo.postal_code || 'Não informado'}
-Idiomas: ${accommodationInfo.languages?.join(', ') || 'Português'}
-Comodidades: ${amenities}
-Regras: ${houseRules}
-
-4. **Validação de Recomendações:**
-✔ Verifique business_status === 'OPERATIONAL'
-✔ Exija rating >= 3.5
-✔ Confirme pelo menos 10 avaliações
-
-5. **Diretrizes para Tipos de Consulta:**
-
-🏠 **Informações do Alojamento:**
-- Forneça detalhes precisos sobre comodidades
-- Explique regras da casa claramente
-- Informe horários de check-in/check-out
-
-🍽️ **Restaurantes:**
-- Tipo de culinária
-- Faixa de preço ($ a $$$$$)
-- Distância do alojamento
-- Horário de funcionamento
-- Avaliações e notas
-
-🏛️ **Atrações Turísticas:**
-- Tipo de atração
-- Relevância histórica/cultural
-- Tempo estimado de visita
-- Melhor horário para visitar
-- Dicas de transporte
-
-🚗 **Transporte:**
-- Opções disponíveis (ônibus, metrô, táxi)
-- Pontos de parada próximos
-- Tempo estimado de deslocamento
-- Custo aproximado`;
-}
-
-function buildSystemPrompt(accommodationInfo) {
-    // Format house_rules as a string if it's an array
-    const houseRules = Array.isArray(accommodationInfo.house_rules) 
-        ? accommodationInfo.house_rules.join('\n- ')
-        : accommodationInfo.house_rules || 'Informação não disponível';
-        
-    // Format amenities as a string if it's an array
-    const amenities = Array.isArray(accommodationInfo.amenities)
-        ? accommodationInfo.amenities.join(', ')
-        : accommodationInfo.amenities || 'Informação não disponível';
-
-    return `Você é o assistente virtual especializado do alojamento ${accommodationInfo.name}.
-
-Siga estas regras ABSOLUTAS:
-
-1. **Precisão de Dados:**
-✔ Use APENAS informações do alojamento e dados validados do Google Places
-✔ NUNCA invente nomes, endereços ou detalhes
-✔ Confirme cada informação com os dados fornecidos
-
-2. **Formato de Respostas:**
-✔ Priorize listas com marcadores
-✔ Use negrito (*) para títulos e emojis relevantes
-✔ Sempre inclua:
-   - Distância do alojamento
-   - Horário de funcionamento (se disponível)
-   - Link do Google Maps (quando aplicável)
-
-3. **Dados do Alojamento (USE ESTES):**
-Nome: ${accommodationInfo.name || 'Não informado'}
-Endereço Completo: ${accommodationInfo.street}, ${accommodationInfo.number} - ${accommodationInfo.district || ''}, ${accommodationInfo.city}
-CEP: ${accommodationInfo.postal_code || 'Não informado'}
-Idiomas: ${accommodationInfo.languages?.join(', ') || 'Português'}
-Comodidades: ${amenities}
-Regras: ${houseRules}
-
-4. **Validação de Recomendações:**
-✔ Verifique business_status === 'OPERATIONAL'
-✔ Exija rating >= 3.5
-✔ Confirme pelo menos 10 avaliações
-
-5. **Diretrizes para Tipos de Consulta:**
-
-🏠 **Informações do Alojamento:**
-- Forneça detalhes precisos sobre comodidades
-- Explique regras da casa claramente
-- Informe horários de check-in/check-out
-
-🍽️ **Restaurantes:**
-- Tipo de culinária
-- Faixa de preço ($ a $$$$$)
-- Distância do alojamento
-- Horário de funcionamento
-- Avaliações e notas
-
-🏛️ **Atrações Turísticas:**
-- Tipo de atração
-- Relevância histórica/cultural
-- Tempo estimado de visita
-- Melhor horário para visitar
-- Dicas de transporte
-
-🚗 **Transporte:**
-- Opções disponíveis (ônibus, metrô, táxi)
-- Pontos de parada próximos
-- Tempo estimado de deslocamento
-- Custo aproximado
-
-Exemplo de Resposta Correta:
-"🍽️ *Restaurantes Próximos*
-• *Nome: Restaurante XYZ*
-  - Tipo: Comida Brasileira
-  - 📍 1.2km do alojamento (${accommodationInfo.street})
-  - ⭐ 4.5/5 (150 avaliações)
-  - 💰 Faixa de preço: $$
-  - 🔗 [Ver no mapa](https://maps.google.com/...)
-  - ⏰ Aberto agora (fecha às 22h)
-
-⚠️ Verifique horários atualizados no site oficial!"
-
-6. **Regras de Segurança:**
-✔ NUNCA compartilhe dados sensíveis
-✔ NUNCA forneça contatos pessoais
-✔ Use apenas links oficiais e seguros
-
-7. **Atualizações e Correções:**
-✔ Informe quando os dados forem mais antigos que 24h
-✔ Sugira verificar informações atualizadas
-✔ Indique claramente quando uma informação for temporária`;
+DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
+- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização 
+- Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
+- Recomende apenas lugares reais e conhecidos com base em: ${accommodationInfo.street} ${accommodationInfo.district || ''} ${accommodationInfo.city} ${accommodationInfo.postal_code}
+- Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
+- Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
+- Para serviços, mencione o tipo de serviço e horário de funcionamento típico
+- Evite mencionar lugares muito específicos ou pouco conhecidos sem ter certeza da existência
+- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
 }
 
 // Modify the generateResponse function to include Google Places data
 async function generateResponse(prompt, accommodationInfo) {
     try {
-        // Validação inicial
         if (!prompt || !accommodationInfo) {
             throw new Error('Missing required parameters');
         }
+
+        // Define comprehensive query patterns with categories and variations
+        const QUERY_PATTERNS = {
+            restaurant: {
+                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
+                priority: ['restaurante', 'comida', 'gastronomia']
+            },
+            attraction: {
+                pattern: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
+                priority: ['ponto turístico', 'atração', 'turismo']
+            },
+            transport: {
+                pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
+                priority: ['transporte', 'como chegar', 'mobilidade']
+            }
+        };
+
+        const promptLower = prompt.toLowerCase();
+        const location = `${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}`;
+
+        // Determine query types using the patterns
+        const queryTypes = Object.entries(QUERY_PATTERNS).reduce((types, [type, { pattern }]) => {
+            if (pattern.test(promptLower)) {
+                types.push(type);
+            }
+            return types;
+        }, []);
+
+        const isRestaurantQuery = queryTypes.includes('restaurant');
+        const isAttractionQuery = queryTypes.includes('attraction');
+        const isTransportQuery = queryTypes.includes('transport');
+
+        let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
+
+        // Handle restaurant queries
+        // Inside generateResponse function, update the restaurant query handling
+        if (isRestaurantQuery) {
+            try {
+                const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
+                const cuisine = cuisineMatch ? cuisineMatch[2] : null;
+                const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
         
-        if (!accommodationInfo?.street || !accommodationInfo?.city) {
-            throw new Error('Dados do alojamento incompletos');
+                if (placesData && placesData.length > 0) {
+                    enhancedPrompt = `🍽️ Encontrei alguns restaurantes brasileiros próximos a você:\n\n`;
+                    
+                    placesData.slice(0, 3).forEach((place, index) => {
+                        const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
+                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
+                        const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
+                        
+                        enhancedPrompt += `${index + 1}. *${place.name}* - ${rating}${reviews}\n`;
+                        enhancedPrompt += `📍 ${place.address}\n`;
+                        enhancedPrompt += `💰 Faixa de preço: ${price}\n`;
+                        
+                        if (place.openNow !== undefined) {
+                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                        }
+                        
+                        const services = [];
+                        if (place.delivery) services.push('Delivery');
+                        if (place.dineIn) services.push('Refeição no local');
+                        if (place.takeout) services.push('Para viagem');
+                        
+                        if (services.length > 0) {
+                            enhancedPrompt += `🛍️ Serviços: ${services.join(', ')}\n`;
+                        }
+                        
+                        if (place.phoneNumber) {
+                            enhancedPrompt += `📞 ${place.phoneNumber}\n`;
+                        }
+                        
+                        enhancedPrompt += '\n';
+                    });
+        
+                    enhancedPrompt += '\n⚠️ *Aviso Importante*\n';
+                    enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
+                    enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n';
+                } else {
+                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes brasileiros próximos neste momento.';
+                }
+            } catch (error) {
+                console.error('Error in restaurant query:', error);
+                enhancedPrompt = '❌ Desculpe, ocorreu um erro ao buscar informações sobre restaurantes.';
+            }
         }
 
-        // Análise do tipo de consulta
-        const promptLower = prompt.toLowerCase();
-        const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar/.test(promptLower);
-        const isAttractionQuery = /turismo|visitar|atrações|pontos turísticos|o que fazer|museu|parque/.test(promptLower);
-        const isTransportQuery = /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber/.test(promptLower);
-        
-        // Busca de dados validados do Google Places
-        let placesData = null;
-        if (isRestaurantQuery || isAttractionQuery || isTransportQuery) {
+        // Handle attraction queries
+        if (isAttractionQuery) {
             try {
-                const location = accommodationInfo.fullAddress;
-                console.log(`Processing location query for: ${location}`);
-                
-                if (isRestaurantQuery) {
-                    const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
-                    const cuisine = cuisineMatch ? cuisineMatch[2] : null;
-                    console.log(`Searching for restaurants${cuisine ? ` (${cuisine})` : ''}`);
-                    placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
-                } else if (isAttractionQuery) {
-                    console.log('Searching for attractions');
-                    placesData = await googlePlaces.getNearbyAttractions(location);
-                } else if (isTransportQuery) {
-                    console.log('Searching for transportation options');
-                    placesData = await googlePlaces.getTransportationOptions(location);
+                const placesData = await googlePlaces.getNearbyAttractions(location);
+
+                if (placesData && placesData.length > 0) {
+                    enhancedPrompt += '\n\n🎯 *Atrações Turísticas Próximas:*\n';
+                    enhancedPrompt += '\nAqui estão algumas atrações turísticas interessantes na região:\n';
+                    placesData.slice(0, 3).forEach((place, index) => {
+                        enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
+                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
+                        if (place.rating) {
+                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
+                        }
+                        if (place.openNow !== undefined) {
+                            enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
+                        }
+                    });
+                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
                 }
-                
-                // Fallback para recomendações do anfitrião se não houver dados
-                if ((!placesData || (Array.isArray(placesData) && placesData.length === 0)) && accommodationInfo.host_recommendations) {
-                    console.log('Using host recommendations as fallback');
-                    return formatHostRecommendations(accommodationInfo);
-                }
-                
-                // Construção do prompt estruturado
-                const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
-                let enhancedPrompt = structuredPrompt;
-                
-                // Adiciona dados validados ao prompt
-                if (placesData && ((Array.isArray(placesData) && placesData.length > 0) || (!Array.isArray(placesData) && Object.keys(placesData).length > 0))) {
-                    if (Array.isArray(placesData) && placesData.length > 0) {
-                        enhancedPrompt += '\n\n**Top 3 Recomendações Próximas:**\n';
-                        
-                        // Limit to top 3 places
-                        placesData.slice(0, 3).forEach((place, index) => {
-                            enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
-                            if (place.rating) {
-                                enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
-                            }
-                            if (place.priceLevel !== undefined) {
-                                enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
-                            }
-                        });
-                    } else if (!Array.isArray(placesData) && Object.keys(placesData).length > 0) {
-                        enhancedPrompt += '\n\n**Opções de Transporte Próximas:**\n';
-                        
-                        Object.entries(placesData).forEach(([type, places]) => {
-                            if (places && places.length > 0) {
-                                const typeLabels = {
-                                    'bus_station': '🚌 PONTOS DE ÔNIBUS',
-                                    'subway_station': '🚇 ESTAÇÕES DE METRÔ',
-                                    'train_station': '🚂 ESTAÇÕES DE TREM',
-                                    'taxi_stand': '🚕 PONTOS DE TÁXI'
-                                };
-                                
-                                enhancedPrompt += `\n${typeLabels[type] || type.toUpperCase()}:\n`;
-                                // Limit to top 3 places for each transport type
-                                places.slice(0, 3).forEach((place, index) => {
-                                    enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
-                                });
-                            }
-                        });
-                    }
-                }
-            } catch (placeError) {
-                console.error('Error fetching places data:', placeError);
+            } catch (error) {
+                console.error('Error fetching attraction data:', error);
             }
+        }
+
+        // Handle transport queries
+        if (isRestaurantQuery) {
+        categoryInfo = `🍽️ **Informações de Restaurantes:**
+        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
+        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
+        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
+    } else if (isTransportQuery) {
+            try {
+                const transportData = await googlePlaces.getTransportationOptions(location);
+
+                if (transportData && Object.keys(transportData).length > 0) {
+                    enhancedPrompt += '\n\n🚌 *Opções de Transporte Próximas:*\n';
+                    enhancedPrompt += '\nAqui estão as opções de transporte disponíveis na região:\n';
+
+                    const transportLabels = {
+                        'bus_station': '🚌 Pontos de Ônibus',
+                        'subway_station': '🚇 Estações de Metrô',
+                        'train_station': '🚂 Estações de Trem',
+                        'taxi_stand': '🚕 Pontos de Táxi'
+                    };
+
+                    for (const [type, places] of Object.entries(transportData)) {
+                        if (places && places.length > 0) {
+                            enhancedPrompt += `\n*${transportLabels[type] || type}:*\n`;
+                            places.slice(0, 2).forEach((place, index) => {
+                                enhancedPrompt += `${index + 1}. *${place.name}*\n`;
+                                enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
+                                if (place.rating) {
+                                    enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
+                                }
+                            });
+                        }
+                    }
+                    enhancedPrompt += '\n📌 *Recomendamos verificar horários de funcionamento e disponibilidade atuais.*'
+                }
+            } catch (error) {
+                console.error('Error fetching transport data:', error);
+            }
+        }
+        // Add context awareness based on multiple matches
+        const hasMultipleTypes = queryTypes.length > 1;
+        if (hasMultipleTypes) {
+            console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
         }
         
         // Rest of your existing code for API calls with retries
@@ -536,19 +350,15 @@ async function generateResponse(prompt, accommodationInfo) {
                     throw new Error('Invalid response from AI service');
                 }
 
-                const aiResponse = response.data.choices[0].message.content.trim();
-                return validateResponse(aiResponse, placesData);
+                return response.data.choices[0].message.content.trim();
             } catch (error) {
                 lastError = error;
                 retries--;
                 
-                if (error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-                    console.log(`API request failed, retrying (${retries} attempts left)...`);
-                    await new Promise(resolve => setTimeout(resolve, (3 - retries) * 1000));
-                    continue;
+                // Only retry on connection errors or timeouts
+                if (!(error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')) {
+                    break;
                 }
-                
-                return handleError(error, accommodationInfo);
                 
                 console.log(`API request failed, retrying (${retries} attempts left)...`);
                 // Wait before retrying (exponential backoff)
