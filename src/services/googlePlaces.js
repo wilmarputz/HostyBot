@@ -130,15 +130,7 @@ class GooglePlacesService {
 
             // Calculate distances and filter results within radius
             const results = response.data.results
-                .filter(place => {
-                    const distance = this.calculateDistance(
-                        lat,
-                        lng,
-                        place.geometry.location.lat,
-                        place.geometry.location.lng
-                    );
-                    return distance <= radius;
-                })
+                .filter(place => place.place_id) // Filter places without place_id
                 .map(place => ({
                 name: place.name,
                 address: place.formatted_address,
@@ -341,12 +333,14 @@ class GooglePlacesService {
             // Log the placeId being used
             console.log(`Fetching details for placeId: ${placeId}`);
 
-            // Define fields explicitly and ensure they are valid
-            const fields = [
+            // Define valid fields
+            const validFields = [
+                'name',
                 'formatted_address',
-                'formatted_phone_number',
-                'website',
                 'opening_hours',
+                'rating',
+                'user_ratings_total',
+                'website',
                 'price_level',
                 'business_status'
             ].join(',');
@@ -354,7 +348,7 @@ class GooglePlacesService {
             // Construct the URL with proper encoding
             const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?` +
                 `place_id=${encodeURIComponent(placeId)}` +
-                `&fields=${encodeURIComponent(fields)}` +
+                `&fields=${encodeURIComponent(validFields)}` +
                 `&language=pt-BR` +
                 `&key=${this.apiKey}`;
             
@@ -446,13 +440,16 @@ class GooglePlacesService {
             
             const response = await axios.get(url);
 
+            console.log('Requesting placeId:', placeId, 'with fields:', validFields);
+            console.log('API Response Status:', response.data.status);
+
             if (response.data.status !== 'OK') {
                 throw new Error(`Place details API error: ${response.data.status}`);
             }
 
             return response.data.result;
         } catch (error) {
-            console.error('Error getting place details:', error.message);
+            console.error(`Falha no placeId ${placeId}:`, error.response?.data || error.message);
             return null;
         }
     }
