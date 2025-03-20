@@ -333,7 +333,7 @@ class GooglePlacesService {
     async getPlaceDetails(placeId) {
         try {
             if (!placeId) {
-                console.warn('Attempted to get place details with null placeId');
+                console.warn('Attempted to get place details with null or undefined placeId');
                 return null;
             }
 
