@@ -433,15 +433,41 @@ class GooglePlacesService {
             
             let type = 'restaurant';
             
-            console.log(`Searching for restaurants with query: "${query}" near ${location}`);
+            console.log(`\n=== Restaurant Search Details ===`);
+            console.log(`Query: "${query}"`);
+            console.log(`Location: ${location}`);
+            console.log(`Radius: ${radius}m`);
+            console.log(`Cuisine Type: ${cuisine || 'Any'}\n`);
             
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
-            // Get detailed information for each place, but handle failures gracefully
+            console.log('\n=== Found Restaurants ===');
+            results.forEach((place, index) => {
+                console.log(`\n[Restaurant ${index + 1}]`);
+                console.log(`Name: ${place.name}`);
+                console.log(`Address: ${place.address || 'Not available'}`);
+                console.log(`Rating: ${place.rating || 'No rating'} (${place.userRatingsTotal || 0} reviews)`);
+                console.log(`Price Level: ${place.priceLevel || 'Not available'}`);
+                console.log(`Types: ${place.types?.join(', ') || 'Not available'}`);
+                console.log(`Open Now: ${place.openNow ? 'Yes' : 'No'}`);
+                console.log(`Place ID: ${place.placeId}`);
+                console.log(`Relevance Score: ${place.relevanceScore?.toFixed(2) || 'Not calculated'}`);
+            });
+    
             const detailedResults = await Promise.all(
                 results.map(async place => {
                     try {
                         const details = await this.getPlaceDetails(place.placeId);
+                        
+                        console.log(`\n=== Detailed Info for ${place.name} ===`);
+                        console.log(`Phone: ${details?.formatted_phone_number || 'Not available'}`);
+                        console.log(`Website: ${details?.website || 'Not available'}`);
+                        console.log(`Business Status: ${details?.business_status || 'Not available'}`);
+                        console.log(`Serves Vegetarian: ${details?.serves_vegetarian_food ? 'Yes' : 'No'}`);
+                        console.log(`Delivery Available: ${details?.delivery ? 'Yes' : 'No'}`);
+                        console.log(`Dine-in Available: ${details?.dine_in ? 'Yes' : 'No'}`);
+                        console.log(`Takeout Available: ${details?.takeout ? 'Yes' : 'No'}`);
+                        
                         return {
                             name: place.name,
                             address: details?.formatted_address || place.address || 'Endereço não disponível',
@@ -451,11 +477,16 @@ class GooglePlacesService {
                             openNow: details?.opening_hours?.open_now || place.openNow,
                             phoneNumber: details?.formatted_phone_number,
                             website: details?.website,
-                            photos: place.photos || []
+                            photos: place.photos || [],
+                            businessStatus: details?.business_status,
+                            servesVegetarian: details?.serves_vegetarian_food,
+                            delivery: details?.delivery,
+                            dineIn: details?.dine_in,
+                            takeout: details?.takeout
                         };
                     } catch (error) {
-                        // If details fetch fails, return basic place information
-                        console.warn(`Failed to get details for ${place.name}, using basic info`);
+                        console.warn(`\nWarning: Failed to get details for ${place.name}`);
+                        console.warn(`Error: ${error.message}`);
                         return {
                             name: place.name,
                             address: place.address || 'Endereço não disponível',
@@ -469,8 +500,13 @@ class GooglePlacesService {
                 })
             );
     
+            console.log('\n=== Search Summary ===');
+            console.log(`Total restaurants found: ${results.length}`);
+            console.log(`Successfully fetched details: ${detailedResults.filter(Boolean).length}`);
+            
             return this.sortByRelevance(detailedResults.filter(Boolean));
         } catch (error) {
+            console.error('\n=== Search Error ===');
             console.error('Error getting nearby restaurants:', error);
             throw error;
         }
