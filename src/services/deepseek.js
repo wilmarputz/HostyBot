@@ -123,11 +123,14 @@ Seu objetivo é fornecer informações precisas e úteis para os hóspedes, resp
 6. Qualquer outra informação que possa melhorar a estadia do hóspede
 
 DIRETRIZES PARA RESPOSTAS:
-- Seja amigável, prestativo e conciso
+- Seja amigável, prestativo e EXTREMAMENTE conciso
+- Limite suas respostas a no máximo 1500 caracteres
 - Responda em Português, a menos que o hóspede pergunte em outro idioma
 - Use emojis para tornar suas respostas mais atraentes
 - Formate suas respostas com marcadores e seções quando apropriado
 - Sempre priorize a precisão das informações
+- Para roteiros turísticos, limite-se a 3-5 sugestões no máximo
+- Para restaurantes, limite-se a 3 sugestões no máximo
 - Quando não souber algo específico, seja honesto e ofereça alternativas
 
 DIRETRIZES DE FORMATAÇÃO PARA WHATSAPP:
@@ -387,7 +390,9 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
                     throw new Error('Invalid response from AI service');
                 }
 
-                return response.data.choices[0].message.content.trim();
+                // Aplicar limite de caracteres antes de retornar a resposta
+                const aiResponse = response.data.choices[0].message.content.trim();
+                return limitMessageSize(aiResponse);
             } catch (error) {
                 lastError = error;
                 retries--;
@@ -411,6 +416,18 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
     }
 }
 
+// Função para limitar o tamanho das mensagens para o WhatsApp
+function limitMessageSize(message, maxLength = 1600) {
+    if (!message || message.length <= maxLength) {
+        return message;
+    }
+    
+    // Se a mensagem for muito longa, truncar e adicionar uma nota
+    return message.substring(0, maxLength - 100) + 
+        '\n\n⚠️ *Nota: Esta mensagem foi truncada devido ao limite de caracteres do WhatsApp.*';
+}
+
 module.exports = {
-    generateResponse
+    generateResponse,
+    limitMessageSize
 };

@@ -1,6 +1,6 @@
 const twilio = require('twilio');
 const { getAccommodationInfo } = require('./supabase');
-const { generateResponse } = require('./deepseek');
+const { generateResponse, limitMessageSize } = require('./deepseek');
 
 class TwilioWhatsAppBot {
     constructor() {
@@ -26,8 +26,16 @@ class TwilioWhatsAppBot {
 
     async sendMessage(to, message) {
         try {
+            // Aplicar limite de caracteres antes de enviar a mensagem
+            const limitedMessage = limitMessageSize(message);
+            
+            // Verificar se a mensagem foi truncada e registrar isso
+            if (limitedMessage.length < message.length) {
+                console.log(`Message truncated from ${message.length} to ${limitedMessage.length} characters`);
+            }
+            
             await this.client.messages.create({
-                body: message,
+                body: limitedMessage,
                 from: `whatsapp:${this.phoneNumber}`,
                 to: `whatsapp:${to}`
             });
