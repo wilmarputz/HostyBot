@@ -145,20 +145,33 @@ class GooglePlacesService {
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
             console.log(`Found coordinates: ${lat}, ${lng}`);
             
-            // Build search URL with rankBy=distance
-            let searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+            // Implementa busca adaptativa com raios crescentes
+            const searchRadii = [1000, 5000, 15000, 50000]; // Raios em metros
+            let response = null;
             
-            if (type) {
-                searchUrl += `&type=${type}`;
-            }
-            
-            let response = await axios.get(searchUrl);
-            
-            // Implement fallback if no results found
-            if (response.data.results.length === 0 && type) {
-                // Try again without type restriction
-                searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+            for (const currentRadius of searchRadii) {
+                // Tenta busca com raio específico
+                let searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${currentRadius}&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+                
+                if (type) {
+                    searchUrl += `&type=${type}`;
+                }
+                
                 response = await axios.get(searchUrl);
+                
+                // Se encontrou resultados, interrompe a busca
+                if (response.data.results && response.data.results.length > 0) {
+                    console.log(`Encontrados ${response.data.results.length} resultados em um raio de ${currentRadius}m`);
+                    break;
+                }
+                
+                console.log(`Nenhum resultado encontrado em ${currentRadius}m, expandindo busca...`);
+                
+                // Se chegou ao último raio e não encontrou nada, tenta sem restrição de tipo
+                if (currentRadius === searchRadii[searchRadii.length - 1] && type) {
+                    searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${currentRadius}&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+                    response = await axios.get(searchUrl);
+                }
             }
             
             if (response.data.status !== 'OK') {

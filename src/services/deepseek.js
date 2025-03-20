@@ -225,20 +225,30 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
                     }
                     
                     // Construir o prompt com os dados reais dos restaurantes
-                    enhancedPrompt = `🍽️ *Encontrei ${restaurants.length > 1 ? 'alguns' : 'um'} ${cuisineDisplay} próximos a você:*\n\n`;
+                    enhancedPrompt = `🍽️ *Informações sobre Restaurantes*
+
+*Pergunta do hóspede:* "${prompt}"
+
+📍 *Localização de Referência:*
+${location}
+
+✨ *Recomendações Próximas:*
+
+`;
                     
                     // Mostrar até 5 restaurantes para dar mais opções
-                    restaurants.slice(0, 5).forEach((place, index) => {
+                    restaurants.slice(0, 3).forEach((place, index) => {
                         const rating = place.rating ? `${place.rating.toFixed(1)}★` : 'Novo';
                         const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal} avaliações)` : '';
                         const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
                         
-                        enhancedPrompt += `*${index + 1}. ${place.name}* - ${rating}${reviews}\n`;
-                        enhancedPrompt += `📍 ${place.address}\n`;
-                        enhancedPrompt += `💰 Faixa de preço: ${price}\n`;
+                        enhancedPrompt += `*${index + 1}. ${place.name}*\n`;
+                        enhancedPrompt += `⭐ *Avaliação:* ${rating}${reviews}\n`;
+                        enhancedPrompt += `📍 *Endereço:* ${place.address}\n`;
+                        enhancedPrompt += `💰 *Faixa de preço:* ${price}\n`;
                         
                         if (place.openNow !== undefined) {
-                            enhancedPrompt += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
+                            enhancedPrompt += `${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
                         }
                         
                         const services = [];
@@ -247,19 +257,25 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
                         if (place.takeout) services.push('Para viagem');
                         
                         if (services.length > 0) {
-                            enhancedPrompt += `🛍️ Serviços: ${services.join(', ')}\n`;
+                            enhancedPrompt += `🛍️ *Serviços:* ${services.join(', ')}\n`;
                         }
                         
                         if (place.phoneNumber) {
-                            enhancedPrompt += `📞 ${place.phoneNumber}\n`;
+                            enhancedPrompt += `📞 *Contato:* ${place.phoneNumber}\n`;
                         }
                         
                         enhancedPrompt += '\n';
                     });
         
-                    enhancedPrompt += '\n⚠️ *Aviso Importante*\n';
-                    enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
-                    enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n';
+                    enhancedPrompt += '\n✅ *Informações Importantes:*\n';
+                    enhancedPrompt += '1. Verifique os horários de funcionamento atuais\n';
+                    enhancedPrompt += '2. Recomenda-se fazer reserva em horários de pico\n';
+                    enhancedPrompt += '3. Consulte o cardápio e preços diretamente com o estabelecimento\n';
+                    enhancedPrompt += '4. Confirme as opções de pagamento aceitas\n\n';
+                    enhancedPrompt += '🎯 *Dicas:*\n';
+                    enhancedPrompt += '• Para uma experiência melhor, faça reserva antecipada\n';
+                    enhancedPrompt += '• Consulte avaliações recentes dos estabelecimentos\n';
+                    enhancedPrompt += '• Verifique a disponibilidade de estacionamento\n';
                 } else {
                     enhancedPrompt = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
                 }
