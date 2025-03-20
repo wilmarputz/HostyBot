@@ -183,6 +183,39 @@ class GooglePlacesService {
         // Add type-specific keywords
         if (type === 'restaurant') {
             enhancedQuery += ' restaurante comida';
+            
+            // Adiciona variações comuns de tipos de comida
+            const foodTypes = {
+                'pizza': ['pizzaria', 'pizza', 'pizzas', 'pizzeria', 'pizzaiolo', 'calzone', 'napolitana', 'margherita'],
+                'hamburguer': ['hamburger', 'burger', 'burguer', 'lanche', 'lanches', 'hambúrguer', 'cheeseburger', 'x-burger', 'x-tudo', 'artesanal'],
+                'japonesa': ['japones', 'sushi', 'sashimi', 'temaki', 'yakisoba', 'ramen', 'udon', 'tempura', 'sushiman', 'japa', 'oriental', 'niguiri', 'hot roll', 'maki'],
+                'chinesa': ['chines', 'china food', 'comida chinesa', 'oriental', 'dim sum', 'yakissoba', 'chop suey', 'wonton', 'spring roll', 'rolinho primavera'],
+                'italiana': ['italiano', 'massa', 'massas', 'pasta', 'cantina', 'trattoria', 'lasanha', 'nhoque', 'gnocchi', 'ravioli', 'espaguete', 'spaghetti', 'fettuccine', 'penne', 'risoto', 'risotto', 'carpaccio'],
+                'brasileira': ['brasileiro', 'feijoada', 'churrasco', 'self-service', 'pf', 'prato feito', 'caseira', 'regional', 'mineira', 'nordestina', 'baiana', 'acaraje', 'moqueca', 'tropeiro', 'tapioca'],
+                'mexicana': ['mexicano', 'tacos', 'burrito', 'nachos', 'quesadilla', 'guacamole', 'enchiladas', 'fajitas', 'tex-mex', 'tortilla'],
+                'indiana': ['indiano', 'curry', 'tandoori', 'naan', 'biryani', 'samosa', 'masala', 'tikka', 'chapati', 'dal'],
+                'vegetariana': ['vegetariano', 'vegano', 'vegan', 'natural', 'organico', 'sem carne', 'plant based', 'vegetais', 'saladeria', 'saladas'],
+                'frutos do mar': ['peixe', 'mariscos', 'seafood', 'pescados', 'camarao', 'lagosta', 'salmao', 'bacalhau', 'peixaria', 'ostras', 'moqueca', 'paella'],
+                'cafeteria': ['cafe', 'cafeteria', 'coffee', 'cafes', 'brunch', 'breakfast', 'padaria', 'confeitaria', 'patisserie', 'doceria'],
+                'arabe': ['arabe', 'arabica', 'shawarma', 'kebab', 'falafel', 'hummus', 'kibe', 'esfiha', 'tabule', 'homus'],
+                'portuguesa': ['portuguesa', 'portugues', 'bacalhau', 'pastel de nata', 'bolinho de bacalhau', 'cozido', 'sardinha', 'tasca', 'taberna'],
+                'francesa': ['frances', 'francesa', 'patisserie', 'croissant', 'crepe', 'creperia', 'bistro', 'baguete', 'fondue'],
+                'acai': ['acai', 'tigela', 'bowl', 'sorveteria', 'sorvete', 'gelato', 'frozen', 'smoothie', 'vitamina'],
+                'doces': ['doces', 'sobremesas', 'doceria', 'chocolate', 'brigadeiro', 'confeitaria', 'patisserie', 'tortas', 'bolos', 'cookies'],
+                'bar': ['bar', 'boteco', 'pub', 'cervejaria', 'petiscos', 'happy hour', 'drinks', 'chopp', 'cerveja artesanal', 'bar e restaurante'],
+                'churrascaria': ['churrasco', 'churrascaria', 'rodizio', 'carnes', 'espeto', 'barbecue', 'bbq', 'steakhouse', 'picanha'],
+                'comida rapida': ['fast food', 'fast-food', 'delivery', 'drive thru', 'to go', 'pra viagem', 'express', 'food truck', 'trailer'],
+                'saudavel': ['saudavel', 'fit', 'light', 'dieta', 'low carb', 'proteina', 'sem gluten', 'sem lactose', 'organico', 'natural']
+            };
+
+            // Verifica se a busca corresponde a algum tipo específico de comida
+            for (const [foodType, variations] of Object.entries(foodTypes)) {
+                if (variations.some(v => query.toLowerCase().includes(v)) || 
+                    query.toLowerCase().includes(foodType)) {
+                    enhancedQuery = `${enhancedQuery} ${foodType} ${variations.join(' ')}`;
+                    break;
+                }
+            }
         } else if (type === 'tourist_attraction') {
             enhancedQuery += ' ponto turístico atração';
         }
@@ -232,9 +265,40 @@ class GooglePlacesService {
         else if (ratingCount >= 500) score += 2;
         else if (ratingCount >= 100) score += 1;
         
-        // Name relevance (3 points) - Maintained weight for exact matches
+        // Name and type relevance (10 points) - Increased weight for specific food type matches
         const normalizedQuery = query.toLowerCase().trim();
         const normalizedName = place.name.toLowerCase().trim();
+        const normalizedTypes = place.types ? place.types.map(t => t.toLowerCase()) : [];
+        
+        // Define food type keywords
+        const foodTypes = {
+            'pizza': ['pizzaria', 'pizza', 'pizzas'],
+            'hamburguer': ['hamburger', 'burger', 'burguer', 'lanche', 'lanches'],
+            'japonesa': ['japones', 'sushi', 'sashimi', 'temaki'],
+            'chinesa': ['chines', 'china food', 'comida chinesa'],
+            'italiana': ['italiano', 'massa', 'massas', 'pasta'],
+            'brasileira': ['brasileiro', 'feijoada', 'churrasco'],
+            'mexicana': ['mexicano', 'tacos', 'burrito'],
+            'indiana': ['indiano', 'curry'],
+            'vegetariana': ['vegetariano', 'vegano', 'vegan'],
+            'frutos do mar': ['peixe', 'mariscos', 'seafood']
+        };
+
+        // Check for specific food type matches
+        for (const [foodType, variations] of Object.entries(foodTypes)) {
+            if (variations.some(v => normalizedQuery.includes(v)) || 
+                normalizedQuery.includes(foodType)) {
+                // Check if place name or types match the food type
+                if (variations.some(v => normalizedName.includes(v)) || 
+                    normalizedName.includes(foodType) ||
+                    normalizedTypes.some(t => variations.some(v => t.includes(v)))) {
+                    score += 10; // High bonus for matching food type
+                    break;
+                }
+            }
+        }
+
+        // General name relevance (3 points)
         if (normalizedName === normalizedQuery) {
             score += 3;
         } else if (normalizedName.includes(normalizedQuery)) {
