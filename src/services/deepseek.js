@@ -45,32 +45,45 @@ function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, catego
         **Pergunta sobre:** Restaurantes, gastronomia, alimentação
         **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`;
     } else if (isTransportQuery) {
-        categoryInfo = `🚗 **Informações de Transporte:**
-        **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}  
-        **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
-        **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
+        return `🚖 **Informações sobre Transporte**  
+${baseLocationInfo}  
+
+**Pergunta do hóspede:** "${prompt}"  
+
+🛣️ **Dicas do Anfitrião:** ${accommodationInfo.transport_tips || 'Não informado'}  
+
+✅ **Por favor, forneça detalhes sobre:**  
+1. Opções de transporte disponíveis (Uber, táxi, transporte público).  
+2. Tempo médio de deslocamento até os principais pontos de interesse.  
+3. Custos aproximados (se aplicável).  
+4. Recomendações específicas do anfitrião.  
+🎯 **Responda de forma clara e objetiva!**`;
     } else if (isAmenityQuery) {
-        // Handle amenities as an array
-        const amenitiesList = Array.isArray(accommodationInfo.amenities) 
-            ? accommodationInfo.amenities.join(', ') 
-            : accommodationInfo.amenities || 'Informação não disponível';
-            
-        categoryInfo = `🏠 **Comodidades do Alojamento:**
-        **Pergunta sobre:** Facilidades, equipamentos, WiFi, ar condicionado, etc.
-        **Comodidades Disponíveis:** ${amenitiesList}`;
+        return `🏡 **Comodidades e Equipamentos**  
+${baseLocationInfo}  
+
+**Pergunta do hóspede:** "${prompt}"  
+
+🔒 **Restrições do Alojamento:** ${accommodationInfo.restrictions || 'Nenhuma'}  
+
+✅ **Informe ao hóspede:**  
+1. Se a comodidade solicitada está disponível.  
+2. Condições de uso (horários, custos adicionais).  
+3. Restrições importantes (se houver).  
+🎯 **Seja claro e direto!**`;
     } else if (isTouristQuery) {
-        // Include nearby places if available
-        const nearbyPlaces = Array.isArray(accommodationInfo.nearby_places)
-            ? accommodationInfo.nearby_places.join(', ')
-            : accommodationInfo.nearby_places || '';
-            
-        categoryInfo = `🏛️ **Atrações Turísticas:**
-        **Pergunta sobre:** Pontos turísticos, o que fazer, visitar, etc.
-        **Região:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
-        ${nearbyPlaces ? `**Lugares Próximos:** ${nearbyPlaces}` : ''}
-        ${accommodationInfo.host_recommendations ? `**Recomendações do Anfitrião:** ${accommodationInfo.host_recommendations}` : ''}
-        **Contexto Adicional:** Recomende apenas atrações turísticas reais e conhecidas em ${accommodationInfo.city}. Priorize pontos turísticos famosos, museus, parques, praias e locais históricos que sejam populares na região.`;
+        return `🌍 **Atrações Turísticas Próximas**  
+${baseLocationInfo}  
+
+**Pergunta do hóspede:** "${prompt}"  
+
+🗺️ **Guia Turístico Disponível?** ${accommodationInfo.tourist_guide ? 'Sim' : 'Não'}  
+
+✅ **Forneça detalhes sobre:**  
+1. Principais pontos turísticos próximos.  
+2. Distância e opções de transporte.  
+3. Horários de funcionamento e custos (se relevante).  
+🎯 **Use emojis e seja objetivo!**`;
     } else if (isSpecialNeedsQuery) {
         // Handle accessibility as an array
         const accessibilityInfo = Array.isArray(accommodationInfo.accessibility)
@@ -170,10 +183,6 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
             transport: {
                 pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
                 priority: ['transporte', 'como chegar', 'mobilidade']
-            },
-            itinerary: {
-                pattern: /roteiro|itinerário|programação|agenda|plano|planejamento|dias?|tour|passeio|guia|sugestões?\s*de\s*roteiro|o\s*que\s*fazer\s*em\s*\d+\s*dias?/i,
-                priority: ['roteiro', 'itinerário', 'programação']
             }
         };
 
@@ -279,61 +288,6 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
                 }
             } catch (error) {
                 console.error('Error fetching attraction data:', error);
-            }
-        }
-
-        // Handle itinerary queries
-        const isItineraryQuery = queryTypes.includes('itinerary');
-        if (isItineraryQuery) {
-            try {
-                // Extract number of days from the query
-                const daysMatch = promptLower.match(/(\d+)\s*dias?/);
-                const numDays = daysMatch ? parseInt(daysMatch[1]) : 2; // Default to 2 days if not specified
-
-                // Get attractions data for the itinerary
-                const attractions = await googlePlaces.getNearbyAttractions(location);
-                const restaurants = await googlePlaces.getNearbyRestaurants(location, 3000);
-
-                enhancedPrompt = `🗺️ *Roteiro Personalizado de ${numDays} ${numDays > 1 ? 'Dias' : 'Dia'} em ${accommodationInfo.city}*\n\n`;
-
-                // Add context for AI to generate itinerary
-                enhancedPrompt += `Baseado na sua localização em ${accommodationInfo.city}, aqui está uma sugestão de roteiro para ${numDays} ${numDays > 1 ? 'dias' : 'dia'}:\n\n`;
-
-                // Add available attractions and restaurants data
-                if (attractions && attractions.length > 0) {
-                    enhancedPrompt += `*Atrações Turísticas Disponíveis:*\n`;
-                    attractions.slice(0, 5).forEach(place => {
-                        enhancedPrompt += `• ${place.name} - ${place.rating ? place.rating.toFixed(1) + '★' : 'Novo'}\n`;
-                    });
-                    enhancedPrompt += '\n';
-                }
-
-                if (restaurants && restaurants.length > 0) {
-                    enhancedPrompt += `*Restaurantes Recomendados:*\n`;
-                    restaurants.slice(0, 5).forEach(place => {
-                        enhancedPrompt += `• ${place.name} - ${place.rating ? place.rating.toFixed(1) + '★' : 'Novo'}\n`;
-                    });
-                    enhancedPrompt += '\n';
-                }
-
-                // Add instructions for AI to generate itinerary
-                enhancedPrompt += `Por favor, crie um roteiro detalhado para ${numDays} ${numDays > 1 ? 'dias' : 'dia'} incluindo:\n`;
-                enhancedPrompt += `• Sugestões de horários para cada atividade\n`;
-                enhancedPrompt += `• Mix de atrações turísticas e experiências gastronômicas\n`;
-                enhancedPrompt += `• Dicas de transporte entre os locais\n`;
-                enhancedPrompt += `• Tempo estimado em cada local\n`;
-                enhancedPrompt += `• Considerações sobre horários de funcionamento\n\n`;
-
-                // Add location context
-                enhancedPrompt += `*Localização Base:* ${accommodationInfo.street}, ${accommodationInfo.district || accommodationInfo.city}\n`;
-                enhancedPrompt += `*Cidade:* ${accommodationInfo.city}\n\n`;
-
-                // Add customization note
-                enhancedPrompt += `⚠️ *Observação:* Este roteiro é uma sugestão e pode ser personalizado de acordo com suas preferências e interesses.`;
-
-            } catch (error) {
-                console.error('Error generating itinerary:', error);
-                enhancedPrompt = '❌ Desculpe, ocorreu um erro ao gerar o roteiro. Por favor, tente novamente em alguns instantes.';
             }
         }
 
