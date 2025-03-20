@@ -156,7 +156,7 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
     
             // Define comprehensive query patterns
             const queryPatterns = {
-                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/,
+                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher/,
                 attraction: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/,
                 transport: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/
             };

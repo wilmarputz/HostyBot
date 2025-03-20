@@ -160,8 +160,8 @@ async function generateResponse(prompt, accommodationInfo) {
         // Define comprehensive query patterns with categories and variations
         const QUERY_PATTERNS = {
             restaurant: {
-                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
-                priority: ['restaurante', 'comida', 'gastronomia']
+                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher/i,
+                priority: ['restaurante', 'comida', 'gastronomia', 'culinária']
             },
             attraction: {
                 pattern: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
@@ -194,12 +194,12 @@ async function generateResponse(prompt, accommodationInfo) {
         // Inside generateResponse function, update the restaurant query handling
         if (isRestaurantQuery) {
             try {
-                const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
+                const cuisineMatch = promptLower.match(/(comida|restaurante|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher)\s*(\w+)?/);
                 const cuisine = cuisineMatch ? cuisineMatch[2] : null;
                 const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
         
                 if (placesData && placesData.length > 0) {
-                    enhancedPrompt = `🍽️ Encontrei alguns restaurantes brasileiros próximos a você:\n\n`;
+                    enhancedPrompt = `🍽️ Encontrei alguns ${cuisine || 'restaurantes'} próximos a você:\n\n`;
                     
                     placesData.slice(0, 3).forEach((place, index) => {
                         const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';

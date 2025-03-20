@@ -183,8 +183,14 @@ class GooglePlacesService {
                     return isValid;
                 })
                 .map(place => ({
+                    // Informações básicas do estabelecimento
+                    id: place.place_id.trim(),
+                    business_status: place.business_status,
+                    icon: place.icon,
+                    icon_background_color: place.icon_background_color,
+                    icon_mask_base_uri: place.icon_mask_base_uri,
                     name: place.name,
-                    address: place.formatted_address,
+                    address: place.formatted_address || place.vicinity,
                     rating: place.rating || 0,
                     userRatingsTotal: place.user_ratings_total || 0,
                     types: place.types || [],
@@ -193,7 +199,24 @@ class GooglePlacesService {
                     priceLevel: place.price_level,
                     openNow: place.opening_hours?.open_now,
                     photos: place.photos?.map(photo => photo.photo_reference) || [],
-                    relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
+                    relevanceScore: this.calculateRelevanceScore(place, query, lat, lng),
+                    // Informações adicionais
+                    permanently_closed: place.permanently_closed || false,
+                    temporarily_closed: place.business_status === 'CLOSED_TEMPORARILY',
+                    editorial_summary: place.editorial_summary?.overview,
+                    cuisine_type: place.types?.filter(type => type.includes('cuisine')).map(type => type.replace('_cuisine', '')),
+                    delivery: place.delivery || false,
+                    dine_in: place.dine_in || false,
+                    takeout: place.takeout || false,
+                    curbside_pickup: place.curbside_pickup || false,
+                    reservable: place.reservable || false,
+                    serves_breakfast: place.serves_breakfast || false,
+                    serves_lunch: place.serves_lunch || false,
+                    serves_dinner: place.serves_dinner || false,
+                    serves_beer: place.serves_beer || false,
+                    serves_wine: place.serves_wine || false,
+                    serves_vegetarian_food: place.serves_vegetarian_food || false,
+                    wheelchair_accessible_entrance: place.wheelchair_accessible_entrance || false
                 }));
 
             console.log('Lugares válidos após filtragem:', validResults.length);
