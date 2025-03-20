@@ -268,15 +268,25 @@ class GooglePlacesService {
         return null;
     }
 
-    async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
+    async getNearbyRestaurants(location, radius = 3000, cuisine = null, priceLevel = null) {
         try {
             let query = 'restaurante';
             let type = 'restaurant';
             
-            // If cuisine is specified, use it to refine the search
+            // Handle specific query types
+            if (prompt.includes('café') || prompt.includes('breakfast')) {
+                query = 'café breakfast';
+                type = 'cafe';
+            } else if (prompt.includes('barato')) {
+                priceLevel = 'low';
+            }
+            
+            // Enhance cuisine detection
             if (cuisine) {
-                // Map cuisine types to appropriate search terms
                 const cuisineMap = {
+                    'japonesa': 'japanese restaurant sushi',
+                    'café': 'cafe coffee breakfast',
+                    'barato': 'cheap restaurant',
                     'brasileira': 'restaurante brasileiro comida brasileira feijoada churrascaria',
                     'italiana': 'restaurante italiano pizza pasta',
                     'japonesa': 'restaurante japonês sushi',
@@ -288,88 +298,39 @@ class GooglePlacesService {
                     'açaí': 'açaí açaí bowl'
                 };
                 
-                query = cuisineMap[cuisine.toLowerCase()] || `restaurante ${cuisine}`;
+                query = cuisineMap[cuisine.toLowerCase()] || `${cuisine} restaurant`;
             }
 
-            console.log(`Searching for restaurants with query: ${query}`);
-            
-            // Extract coordinates from location if it's a string
-            let originLat, originLng;
-            if (typeof location === 'string') {
-                // Get coordinates from the location string
-                const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
-                const geocodeResponse = await axios.get(geocodeUrl);
-                
-                if (geocodeResponse.data.results && geocodeResponse.data.results.length > 0) {
-                    const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
-                    originLat = lat;
-                    originLng = lng;
-                } else {
-                    throw new Error(`Could not geocode location: ${location}`);
-                }
-            } else if (location && location.lat && location.lng) {
-                // Location is already an object with coordinates
-                originLat = location.lat;
-                originLng = location.lng;
-            } else {
-                throw new Error('Invalid location format');
-            }
-            
+            // Get places from Google API
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
-            // Get detailed information for each place
+            // Filter by price level if specified
+            let filteredResults = results;
+            if (priceLevel === 'low') {
+                filteredResults = results.filter(place => place.priceLevel <= 2);
+            }
+
+            // Get detailed information
             const detailedResults = await Promise.all(
-                results.slice(0, 10).map(async place => {
+                filteredResults.slice(0, 5).map(async place => {
                     try {
                         const details = await this.getPlaceDetails(place.placeId);
                         return {
-                            name: place.name,
-                            address: details?.formatted_address || place.address || 'Endereço não disponível',
-                            rating: place.rating || 0,
-                            userRatingsTotal: place.userRatingsTotal || 0,
-                            priceLevel: details?.price_level || place.priceLevel,
-                            openNow: details?.current_opening_hours?.open_now || place.openNow,
-                            phoneNumber: details?.formatted_phone_number,
-                            website: details?.website,
-                            types: place.types,
-                            relevanceScore: place.relevanceScore || 0
+                            ...place,
+                            ...details,
+                            relevanceScore: this.calculateRelevanceScore(place, query)
                         };
                     } catch (error) {
                         console.error(`Error getting details for place ${place.name}:`, error);
-                        return place; // Return the original place if details fetch fails
+                        return place;
                     }
                 })
             );
-    
-            // Additional filtering for cuisine type if specified
-            let filteredResults = detailedResults;
-            if (cuisine) {
-                // Create a regex pattern for the cuisine keywords
-                const cuisineKeywords = cuisine.toLowerCase().split(/\s+/);
-                const cuisinePattern = new RegExp(cuisineKeywords.join('|'), 'i');
-                
-                // Filter results that match the cuisine in name or types
-                const strictlyFilteredResults = detailedResults.filter(place => {
-                    const nameMatch = cuisinePattern.test(place.name.toLowerCase());
-                    const typesMatch = place.types && place.types.some(type => 
-                        cuisinePattern.test(type.replace(/_/g, ' '))
-                    );
-                    return nameMatch || typesMatch;
-                });
-                
-                // If filtering removed too many results, use a more lenient approach
-                if (strictlyFilteredResults.length >= 2) {
-                    filteredResults = strictlyFilteredResults;
-                } else {
-                    console.log('Too few results after strict cuisine filtering, using original results');
-                }
-            }
 
-            return this.sortByRelevance(filteredResults);
+            return this.sortByRelevance(detailedResults);
         } catch (error) {
-            console.error('Error getting nearby restaurants:', error);
-            // Return empty array instead of throwing to prevent cascading errors
-            return [];
+            console.error('Error in getNearbyRestaurants:', error);
+            throw error;
         }
     }
 
