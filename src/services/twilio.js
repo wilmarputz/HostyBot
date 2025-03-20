@@ -193,43 +193,48 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
                 }
             }
             
-            // Show appropriate typing indicator based on query type
-            if (isRestaurantQuery) {
-                if (cuisineType) {
-                    await this.sendMessage(from, `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...`);
-                } else {
-                    await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
+            try {
+                // Show appropriate typing indicator based on query type
+                if (isRestaurantQuery) {
+                    if (cuisineType) {
+                        await this.sendMessage(from, `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...`);
+                    } else {
+                        await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
+                    }
+                } else if (isAttractionQuery) {
+                    await this.sendMessage(from, '🎯 Buscando atrações turísticas próximas...');
+                } else if (isTransportQuery) {
+                    await this.sendMessage(from, '🚌 Buscando opções de transporte próximas...');
                 }
-            } else if (isAttractionQuery) {
-                await this.sendMessage(from, '🎯 Buscando atrações turísticas próximas...');
-            } else if (isTransportQuery) {
-                await this.sendMessage(from, '🚌 Buscando opções de transporte próximas...');
+                
+                // Pass the cuisine type to generateResponse
+                const response = await generateResponse(text, session.accommodationInfo, cuisineType);
+                await this.sendMessage(from, response);
+            } catch (error) {
+                console.error('Error generating response:', error);
+                
+                // Provide context-aware error messages
+                let errorMessage = '🔧 ';
+                if (isRestaurantQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre restaurantes no momento.';
+                } else if (isAttractionQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre atrações turísticas no momento.';
+                } else if (isTransportQuery) {
+                    errorMessage += 'Não consegui buscar informações sobre transporte no momento.';
+                } else {
+                    errorMessage += 'Não consegui processar sua mensagem no momento.';
+                }
+                errorMessage += ' Por favor, tente novamente em alguns instantes.';
+                
+                if (error.message.includes('temporariamente indisponível')) {
+                    await this.sendMessage(from, '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.');
+                } else {
+                    await this.sendMessage(from, errorMessage);
+                }
             }
-            
-            // Generate and send response
-            const response = await generateResponse(text, session.accommodationInfo, cuisineType);
-            await this.sendMessage(from, response);
         } catch (error) {
             console.error('Error in handleTextMessage:', error);
-            
-            // Provide context-aware error messages
-            let errorMessage = '🔧 ';
-            if (isRestaurantQuery) {
-                errorMessage += 'Não consegui buscar informações sobre restaurantes no momento.';
-            } else if (isAttractionQuery) {
-                errorMessage += 'Não consegui buscar informações sobre atrações turísticas no momento.';
-            } else if (isTransportQuery) {
-                errorMessage += 'Não consegui buscar informações sobre transporte no momento.';
-            } else {
-                errorMessage += 'Não consegui processar sua mensagem no momento.';
-            }
-            errorMessage += ' Por favor, tente novamente em alguns instantes.';
-            
-            if (error.message?.includes('temporariamente indisponível')) {
-                await this.sendMessage(from, '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.');
-            } else {
-                await this.sendMessage(from, errorMessage);
-            }
+            await this.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente.');
         }
     }
 }

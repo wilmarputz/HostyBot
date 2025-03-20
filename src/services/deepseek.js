@@ -150,32 +150,8 @@ DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
 - Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
 }
 
-// Add this helper function
-function formatRestaurantDetails(restaurants, cuisine = null) {
-    // Filter restaurants by cuisine if specified
-    let relevantRestaurants = restaurants;
-    if (cuisine) {
-        relevantRestaurants = restaurants.filter(r => 
-            r.name.toLowerCase().includes(cuisine.toLowerCase()) ||
-            (r.types && r.types.some(t => t.includes(cuisine.toLowerCase())))
-        ).slice(0, 5); // Get top 5 most relevant
-    }
-
-    // Format each restaurant's details
-    const formattedRestaurants = relevantRestaurants.map(restaurant => {
-        const priceLevel = '€'.repeat(restaurant.priceLevel || 1);
-        const rating = restaurant.rating ? `${restaurant.rating}/5` : 'Sem avaliação';
-        const reviews = restaurant.userRatingsTotal ? ` (${restaurant.userRatingsTotal} avaliações)` : '';
-        const openStatus = restaurant.openNow ? '🟢 Aberto agora' : '🔴 Fechado';
-        
-        return `• *${restaurant.name}*: ${restaurant.address}. ${openStatus}. Avaliação: ${rating}${reviews}. Faixa de preço: ${priceLevel}`;
-    }).join('\n\n');
-
-    return formattedRestaurants;
-}
-
-// Modify the generateResponse function
-async function generateResponse(prompt, accommodationInfo, cuisine = null) {
+// Modify the generateResponse function to include Google Places data
+async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
     try {
         if (!prompt || !accommodationInfo) {
             throw new Error('Missing required parameters');
@@ -224,14 +200,24 @@ async function generateResponse(prompt, accommodationInfo, cuisine = null) {
                 const restaurants = await googlePlaces.getNearbyRestaurants(location, 3000, cuisineType);
                 
                 if (restaurants && restaurants.length > 0) {
-                    enhancedPrompt = `🍽️ Encontrei alguns ${cuisine || 'restaurantes'} próximos a você:\n\n`;
+                    // Determinar o tipo de culinária para exibição
+                    let cuisineDisplay = 'restaurantes';
+                    if (cuisineType === 'pizza') {
+                        cuisineDisplay = 'pizzarias';
+                    } else if (cuisineType) {
+                        cuisineDisplay = `restaurantes de ${cuisineType}`;
+                    }
                     
-                    placesData.slice(0, 3).forEach((place, index) => {
-                        const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
-                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
+                    // Construir o prompt com os dados reais dos restaurantes
+                    enhancedPrompt = `🍽️ *Encontrei ${restaurants.length > 1 ? 'alguns' : 'um'} ${cuisineDisplay} próximos a você:*\n\n`;
+                    
+                    // Mostrar até 5 restaurantes para dar mais opções
+                    restaurants.slice(0, 5).forEach((place, index) => {
+                        const rating = place.rating ? `${place.rating.toFixed(1)}★` : 'Novo';
+                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal} avaliações)` : '';
                         const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
                         
-                        enhancedPrompt += `${index + 1}. *${place.name}* - ${rating}${reviews}\n`;
+                        enhancedPrompt += `*${index + 1}. ${place.name}* - ${rating}${reviews}\n`;
                         enhancedPrompt += `📍 ${place.address}\n`;
                         enhancedPrompt += `💰 Faixa de preço: ${price}\n`;
                         
@@ -343,6 +329,19 @@ async function generateResponse(prompt, accommodationInfo, cuisine = null) {
         
         while (retries > 0) {
             try {
+                // Se a consulta for sobre restaurantes e tivermos dados específicos,
+                // retornar diretamente o enhancedPrompt em vez de enviar para o modelo
+                if (isRestaurantQuery && enhancedPrompt.includes('Encontrei')) {
+                    // Adicionar uma mensagem personalizada no final
+                    enhancedPrompt += '⚠️ *Aviso Importante*\n';
+                    enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
+                    enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n\n';
+                    enhancedPrompt += '🔍 *Estas são as opções mais próximas com base na sua localização atual.*\n';
+                    enhancedPrompt += '😊 *Deseja mais informações sobre algum destes lugares?*';
+                    
+                    return enhancedPrompt;
+                }
+                
                 const response = await axios.post(
                     DEEPSEEK_API_ENDPOINT,
                     {
