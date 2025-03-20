@@ -128,34 +128,21 @@ class GooglePlacesService {
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            // Calculate distances and filter results within radius
-            const results = response.data.results
-                .filter(place => place.place_id) // Filter places without place_id
-                .map(place => ({
-                name: place.name,
-                address: place.formatted_address,
-                rating: place.rating || 0,
-                userRatingsTotal: place.user_ratings_total || 0,
-                types: place.types || [],
-                location: place.geometry.location,
-                placeId: place.place_id,
-                priceLevel: place.price_level,
-                openNow: place.opening_hours?.open_now,
-                photos: place.photos?.map(photo => photo.photo_reference) || [],
-                relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
-            }));
-
             // Log raw results for debugging
-            console.log('Resultados brutos da API:', response.data.results.length, 'lugares encontrados');
+            console.log('Resultados brutos da API:', response.data.results.map(p => ({
+                name: p.name,
+                place_id: p.place_id,
+                type: typeof p.place_id
+            })));
 
-            // Filter and map results with additional validation
+            // Filter and map results with validation
             const validResults = response.data.results
                 .filter(place => {
-                    if (!place.place_id || typeof place.place_id !== 'string' || place.place_id.trim() === '') {
+                    const isValid = place.place_id && typeof place.place_id === 'string' && place.place_id.trim() !== '';
+                    if (!isValid) {
                         console.warn('Lugar encontrado sem place_id válido:', place.name);
-                        return false;
                     }
-                    return true;
+                    return isValid;
                 })
                 .map(place => ({
                     name: place.name,
@@ -291,34 +278,40 @@ class GooglePlacesService {
             
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
-            // Get detailed information for each place, but handle failures gracefully
+            // Validate results before processing
+            const validResults = results.filter(place => {
+                const isValid = place.placeId && typeof place.placeId === 'string' && place.placeId.trim() !== '';
+                if (!isValid) {
+                    console.warn(`Lugar ignorado por placeId inválido: ${place.name}`);
+                }
+                return isValid;
+            });
+
+            console.log(`Processando ${validResults.length} lugares válidos de ${results.length} encontrados`);
+            
+            // Get detailed information for each place with valid placeId
             const detailedResults = await Promise.all(
-                results.map(async place => {
+                validResults.map(async place => {
                     try {
-                        const details = await this.getPlaceDetails(place.place_id);
+                        const details = await this.getPlaceDetails(place.placeId);
+                        if (!details) {
+                            console.warn(`Detalhes não encontrados para ${place.name} (placeId: ${place.placeId})`);
+                            return null;
+                        }
                         return {
                             name: place.name,
-                            address: details?.formatted_address || place.vicinity || 'Endereço não disponível',
+                            address: details.formatted_address || place.vicinity || 'Endereço não disponível',
                             rating: place.rating || 0,
                             userRatingsTotal: place.user_ratings_total || 0,
-                            priceLevel: details?.price_level || place.price_level || 2,
-                            openNow: details?.opening_hours?.open_now || place.opening_hours?.open_now,
-                            phoneNumber: details?.formatted_phone_number,
-                            website: details?.website,
-                            photos: place.photos?.map(photo => photo.photo_reference) || []
+                            priceLevel: details.price_level || place.priceLevel || 2,
+                            openNow: details.opening_hours?.open_now || place.openNow,
+                            phoneNumber: details.formatted_phone_number,
+                            website: details.website,
+                            photos: place.photos || []
                         };
                     } catch (error) {
-                        // If details fetch fails, return basic place information
-                        console.warn(`Failed to get details for ${place.name}, using basic info`);
-                        return {
-                            name: place.name,
-                            address: place.vicinity || 'Endereço não disponível',
-                            rating: place.rating || 0,
-                            userRatingsTotal: place.user_ratings_total || 0,
-                            priceLevel: place.price_level || 2,
-                            openNow: place.opening_hours?.open_now,
-                            photos: place.photos?.map(photo => photo.photo_reference) || []
-                        };
+                        console.error(`Erro ao buscar detalhes para ${place.name}:`, error.message);
+                        return null;
                     }
                 })
             );
@@ -352,50 +345,71 @@ class GooglePlacesService {
 
     async getPlaceDetails(placeId) {
         try {
-            // Check for valid placeId
+            // Strict validation of placeId
             if (!placeId) {
-                console.warn('Attempted to get place details with null or undefined placeId');
+                console.error('placeId is undefined or null');
                 return null;
             }
 
-            // Log the placeId being used
-            console.log(`Fetching details for placeId: ${placeId}`);
+            if (typeof placeId !== 'string') {
+                console.error(`Invalid placeId type: ${typeof placeId}`);
+                return null;
+            }
 
-            // Define valid fields
+            const trimmedPlaceId = placeId.trim();
+            if (trimmedPlaceId === '') {
+                console.error('placeId is empty after trim');
+                return null;
+            }
+
+            // Debug logging
+            console.log(`Fetching details for placeId: "${trimmedPlaceId}" (Type: ${typeof trimmedPlaceId})`);
+
+            // Define comprehensive fields
             const validFields = [
                 'name',
                 'formatted_address',
-                'opening_hours',
-                'rating',
-                'user_ratings_total',
+                'formatted_phone_number',
                 'website',
+                'opening_hours',
                 'price_level',
-                'business_status'
+                'rating',
+                'reviews',
+                'photos',
+                'editorial_summary',
+                'current_opening_hours',
+                'business_status',
+                'wheelchair_accessible_entrance',
+                'serves_vegetarian_food',
+                'serves_wine',
+                'serves_beer',
+                'delivery',
+                'dine_in',
+                'takeout',
+                'user_ratings_total'
             ].join(',');
 
-            // Construct the URL with proper encoding
-            const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?` +
-                `place_id=${encodeURIComponent(placeId)}` +
+            const url = `https://maps.googleapis.com/maps/api/place/details/json?` +
+                `place_id=${encodeURIComponent(trimmedPlaceId)}` +
                 `&fields=${encodeURIComponent(validFields)}` +
                 `&language=pt-BR` +
                 `&key=${this.apiKey}`;
             
-            const response = await axios.get(detailsUrl);
-            
-            // Handle INVALID_REQUEST error
+            const response = await axios.get(url);
+            console.log('API Response Status:', response.data.status);
+
             if (response.data.status === 'INVALID_REQUEST') {
-                console.warn(`Invalid request for placeId: ${placeId}`);
+                console.warn(`Invalid request for placeId: ${trimmedPlaceId}`);
                 return null;
             }
-            
-            // Check for successful response
+
             if (response.data.status !== 'OK') {
                 throw new Error(`Place details API error: ${response.data.status}`);
             }
-            
+
             return response.data.result;
         } catch (error) {
-            console.error(`Error getting place details for ${placeId}:`, error.message);
+            console.error(`Failed to get details for placeId ${placeId}:`, error.response?.data || error.message);
             return null;
         }
     }
@@ -433,65 +447,6 @@ class GooglePlacesService {
             data,
             timestamp: Date.now()
         });
-    }
-
-    // Enhance getPlaceDetails to include more information
-    async getPlaceDetails(placeId) {
-        // Check for valid placeId
-        if (!placeId || typeof placeId !== 'string' || placeId.trim() === '') {
-            console.warn('Attempted to get place details with invalid placeId:', placeId);
-            return null;
-        }
-
-        // Define valid fields in the correct scope
-        const validFields = [
-            'name',
-            'formatted_address',
-            'formatted_phone_number',
-            'website',
-            'opening_hours',
-            'price_level',
-            'rating',
-            'reviews',
-            'photos',
-            'editorial_summary',
-            'current_opening_hours',
-            'business_status',
-            'wheelchair_accessible_entrance',
-            'serves_vegetarian_food',
-            'serves_wine',
-            'serves_beer',
-            'delivery',
-            'dine_in',
-            'takeout'
-        ].join(',');
-
-        try {
-            console.log(`Buscando detalhes para placeId: ${placeId} (Tipo: ${typeof placeId})`);
-
-            const url = `https://maps.googleapis.com/maps/api/place/details/json?` +
-                `place_id=${encodeURIComponent(placeId)}` +
-                `&fields=${encodeURIComponent(validFields)}` +
-                `&language=pt-BR` +
-                `&key=${this.apiKey}`;
-            
-            const response = await axios.get(url);
-            console.log('API Response Status:', response.data.status);
-
-            if (response.data.status === 'INVALID_REQUEST') {
-                console.warn(`Invalid request for placeId: ${placeId}`);
-                return null;
-            }
-
-            if (response.data.status !== 'OK') {
-                throw new Error(`Place details API error: ${response.data.status}`);
-            }
-
-            return response.data.result;
-        } catch (error) {
-            console.error(`Falha no placeId ${placeId}:`, error.response?.data || error.message);
-            return null;
-        }
     }
 }
 
