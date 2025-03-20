@@ -154,11 +154,27 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
                 return;
             }
     
-            // Define comprehensive query patterns
+            // Define comprehensive query patterns with cuisine types
             const queryPatterns = {
-                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher/,
+                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/,
                 attraction: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/,
                 transport: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/
+            };
+            
+            // Define cuisine types to detect specific food queries
+            const cuisinePatterns = {
+                pizza: /pizza|pizzaria|pizzas/i,
+                burger: /hamburguer|burger|burguer|lanche|hambúrguer/i,
+                sushi: /japonês|japonesa|sushi|japa|sashimi|temaki/i,
+                chinese: /chinês|chinesa|china food|comida chinesa/i,
+                italian: /italiano|italiana|massa|massas|pasta/i,
+                brazilian: /brasileiro|brasileira|feijoada|churrasco/i,
+                mexican: /mexicano|mexicana|tacos|burrito|nachos/i,
+                indian: /indiano|indiana|curry|tandoori/i,
+                vegetarian: /vegetariano|vegano|vegan|natural|orgânico/i,
+                seafood: /peixe|mariscos|seafood|pescados|camarão|lagosta/i,
+                arabic: /árabe|arábica|shawarma|kebab|falafel/i,
+                portuguese: /portuguesa|português|bacalhau|pastel de nata/i
             };
             
             const textLower = text.toLowerCase();
@@ -166,17 +182,33 @@ ${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommod
             const isAttractionQuery = queryPatterns.attraction.test(textLower);
             const isTransportQuery = queryPatterns.transport.test(textLower);
             
+            // Detect specific cuisine type
+            let cuisineType = null;
+            if (isRestaurantQuery) {
+                for (const [cuisine, pattern] of Object.entries(cuisinePatterns)) {
+                    if (pattern.test(textLower)) {
+                        cuisineType = cuisine;
+                        break;
+                    }
+                }
+            }
+            
             try {
                 // Show appropriate typing indicator based on query type
                 if (isRestaurantQuery) {
-                    await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
+                    if (cuisineType) {
+                        await this.sendMessage(from, `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...`);
+                    } else {
+                        await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
+                    }
                 } else if (isAttractionQuery) {
                     await this.sendMessage(from, '🎯 Buscando atrações turísticas próximas...');
                 } else if (isTransportQuery) {
                     await this.sendMessage(from, '🚌 Buscando opções de transporte próximas...');
                 }
                 
-                const response = await generateResponse(text, session.accommodationInfo);
+                // Pass the cuisine type to generateResponse
+                const response = await generateResponse(text, session.accommodationInfo, cuisineType);
                 await this.sendMessage(from, response);
             } catch (error) {
                 console.error('Error generating response:', error);

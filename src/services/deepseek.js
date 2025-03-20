@@ -151,7 +151,7 @@ DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
 }
 
 // Modify the generateResponse function to include Google Places data
-async function generateResponse(prompt, accommodationInfo) {
+async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
     try {
         if (!prompt || !accommodationInfo) {
             throw new Error('Missing required parameters');
@@ -190,15 +190,16 @@ async function generateResponse(prompt, accommodationInfo) {
 
         let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
 
-        // Handle restaurant queries
-        // Inside generateResponse function, update the restaurant query handling
+        // Handle restaurant queries with cuisine type
         if (isRestaurantQuery) {
             try {
-                const cuisineMatch = promptLower.match(/(comida|restaurante|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher)\s*(\w+)?/);
-                const cuisine = cuisineMatch ? cuisineMatch[2] : null;
-                const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
-        
-                if (placesData && placesData.length > 0) {
+                // Use cuisine type if provided, otherwise use general restaurant search
+                let searchQuery = cuisineType ? `${cuisineType} restaurante` : 'restaurante';
+                
+                console.log(`Searching for restaurants with query: "${searchQuery}"`);
+                const restaurants = await googlePlaces.getNearbyRestaurants(location, 3000, cuisineType);
+                
+                if (restaurants && restaurants.length > 0) {
                     enhancedPrompt = `🍽️ Encontrei alguns ${cuisine || 'restaurantes'} próximos a você:\n\n`;
                     
                     placesData.slice(0, 3).forEach((place, index) => {
@@ -234,7 +235,7 @@ async function generateResponse(prompt, accommodationInfo) {
                     enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
                     enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n';
                 } else {
-                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes brasileiros próximos neste momento.';
+                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
                 }
             } catch (error) {
                 console.error('Error in restaurant query:', error);

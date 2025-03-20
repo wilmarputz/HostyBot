@@ -426,45 +426,45 @@ class GooglePlacesService {
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
         try {
-            let query = cuisine ? `restaurante ${cuisine}` : 'restaurante';
+            // Create a more specific query if cuisine is provided
+            let query = cuisine 
+                ? `${cuisine} restaurante` 
+                : 'restaurante';
+            
             let type = 'restaurant';
+            
+            console.log(`Searching for restaurants with query: "${query}" near ${location}`);
             
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
-            // Validate results before processing
-            const validResults = results.filter(place => {
-                const isValid = place.placeId && typeof place.placeId === 'string' && place.placeId.trim() !== '';
-                if (!isValid) {
-                    console.warn(`Lugar ignorado por placeId inválido: ${place.name}`);
-                }
-                return isValid;
-            });
-
-            console.log(`Processando ${validResults.length} lugares válidos de ${results.length} encontrados`);
-            
-            // Get detailed information for each place with valid placeId
+            // Get detailed information for each place, but handle failures gracefully
             const detailedResults = await Promise.all(
-                validResults.map(async place => {
+                results.map(async place => {
                     try {
                         const details = await this.getPlaceDetails(place.placeId);
-                        if (!details) {
-                            console.warn(`Detalhes não encontrados para ${place.name} (placeId: ${place.placeId})`);
-                            return null;
-                        }
                         return {
                             name: place.name,
-                            address: details.formatted_address || place.vicinity || 'Endereço não disponível',
+                            address: details?.formatted_address || place.address || 'Endereço não disponível',
                             rating: place.rating || 0,
-                            userRatingsTotal: place.user_ratings_total || 0,
-                            priceLevel: details.price_level || place.priceLevel || 2,
-                            openNow: details.opening_hours?.open_now || place.openNow,
-                            phoneNumber: details.formatted_phone_number,
-                            website: details.website,
+                            userRatingsTotal: place.userRatingsTotal || 0,
+                            priceLevel: details?.price_level || place.priceLevel || 2,
+                            openNow: details?.opening_hours?.open_now || place.openNow,
+                            phoneNumber: details?.formatted_phone_number,
+                            website: details?.website,
                             photos: place.photos || []
                         };
                     } catch (error) {
-                        console.error(`Erro ao buscar detalhes para ${place.name}:`, error.message);
-                        return null;
+                        // If details fetch fails, return basic place information
+                        console.warn(`Failed to get details for ${place.name}, using basic info`);
+                        return {
+                            name: place.name,
+                            address: place.address || 'Endereço não disponível',
+                            rating: place.rating || 0,
+                            userRatingsTotal: place.userRatingsTotal || 0,
+                            priceLevel: place.priceLevel || 2,
+                            openNow: place.openNow,
+                            photos: place.photos || []
+                        };
                     }
                 })
             );
