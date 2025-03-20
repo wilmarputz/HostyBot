@@ -170,6 +170,10 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
             transport: {
                 pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
                 priority: ['transporte', 'como chegar', 'mobilidade']
+            },
+            itinerary: {
+                pattern: /roteiro|itinerário|programação|agenda|plano|planejamento|dias?|tour|passeio|guia|sugestões?\s*de\s*roteiro|o\s*que\s*fazer\s*em\s*\d+\s*dias?/i,
+                priority: ['roteiro', 'itinerário', 'programação']
             }
         };
 
@@ -278,6 +282,61 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
             }
         }
 
+        // Handle itinerary queries
+        const isItineraryQuery = queryTypes.includes('itinerary');
+        if (isItineraryQuery) {
+            try {
+                // Extract number of days from the query
+                const daysMatch = promptLower.match(/(\d+)\s*dias?/);
+                const numDays = daysMatch ? parseInt(daysMatch[1]) : 2; // Default to 2 days if not specified
+
+                // Get attractions data for the itinerary
+                const attractions = await googlePlaces.getNearbyAttractions(location);
+                const restaurants = await googlePlaces.getNearbyRestaurants(location, 3000);
+
+                enhancedPrompt = `🗺️ *Roteiro Personalizado de ${numDays} ${numDays > 1 ? 'Dias' : 'Dia'} em ${accommodationInfo.city}*\n\n`;
+
+                // Add context for AI to generate itinerary
+                enhancedPrompt += `Baseado na sua localização em ${accommodationInfo.city}, aqui está uma sugestão de roteiro para ${numDays} ${numDays > 1 ? 'dias' : 'dia'}:\n\n`;
+
+                // Add available attractions and restaurants data
+                if (attractions && attractions.length > 0) {
+                    enhancedPrompt += `*Atrações Turísticas Disponíveis:*\n`;
+                    attractions.slice(0, 5).forEach(place => {
+                        enhancedPrompt += `• ${place.name} - ${place.rating ? place.rating.toFixed(1) + '★' : 'Novo'}\n`;
+                    });
+                    enhancedPrompt += '\n';
+                }
+
+                if (restaurants && restaurants.length > 0) {
+                    enhancedPrompt += `*Restaurantes Recomendados:*\n`;
+                    restaurants.slice(0, 5).forEach(place => {
+                        enhancedPrompt += `• ${place.name} - ${place.rating ? place.rating.toFixed(1) + '★' : 'Novo'}\n`;
+                    });
+                    enhancedPrompt += '\n';
+                }
+
+                // Add instructions for AI to generate itinerary
+                enhancedPrompt += `Por favor, crie um roteiro detalhado para ${numDays} ${numDays > 1 ? 'dias' : 'dia'} incluindo:\n`;
+                enhancedPrompt += `• Sugestões de horários para cada atividade\n`;
+                enhancedPrompt += `• Mix de atrações turísticas e experiências gastronômicas\n`;
+                enhancedPrompt += `• Dicas de transporte entre os locais\n`;
+                enhancedPrompt += `• Tempo estimado em cada local\n`;
+                enhancedPrompt += `• Considerações sobre horários de funcionamento\n\n`;
+
+                // Add location context
+                enhancedPrompt += `*Localização Base:* ${accommodationInfo.street}, ${accommodationInfo.district || accommodationInfo.city}\n`;
+                enhancedPrompt += `*Cidade:* ${accommodationInfo.city}\n\n`;
+
+                // Add customization note
+                enhancedPrompt += `⚠️ *Observação:* Este roteiro é uma sugestão e pode ser personalizado de acordo com suas preferências e interesses.`;
+
+            } catch (error) {
+                console.error('Error generating itinerary:', error);
+                enhancedPrompt = '❌ Desculpe, ocorreu um erro ao gerar o roteiro. Por favor, tente novamente em alguns instantes.';
+            }
+        }
+
         // Handle transport queries
         if (isRestaurantQuery) {
         categoryInfo = `🍽️ **Informações de Restaurantes:**
@@ -357,7 +416,7 @@ async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
                         ],
                         model: 'deepseek-chat',
                         temperature: 0.7,
-                        max_tokens: 700
+                        max_tokens: 1000
                     },
                     {
                         headers: {
