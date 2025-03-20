@@ -150,8 +150,32 @@ DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
 - Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
 }
 
-// Modify the generateResponse function to include Google Places data
-async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
+// Add this helper function
+function formatRestaurantDetails(restaurants, cuisine = null) {
+    // Filter restaurants by cuisine if specified
+    let relevantRestaurants = restaurants;
+    if (cuisine) {
+        relevantRestaurants = restaurants.filter(r => 
+            r.name.toLowerCase().includes(cuisine.toLowerCase()) ||
+            (r.types && r.types.some(t => t.includes(cuisine.toLowerCase())))
+        ).slice(0, 5); // Get top 5 most relevant
+    }
+
+    // Format each restaurant's details
+    const formattedRestaurants = relevantRestaurants.map(restaurant => {
+        const priceLevel = '€'.repeat(restaurant.priceLevel || 1);
+        const rating = restaurant.rating ? `${restaurant.rating}/5` : 'Sem avaliação';
+        const reviews = restaurant.userRatingsTotal ? ` (${restaurant.userRatingsTotal} avaliações)` : '';
+        const openStatus = restaurant.openNow ? '🟢 Aberto agora' : '🔴 Fechado';
+        
+        return `• *${restaurant.name}*: ${restaurant.address}. ${openStatus}. Avaliação: ${rating}${reviews}. Faixa de preço: ${priceLevel}`;
+    }).join('\n\n');
+
+    return formattedRestaurants;
+}
+
+// Modify the generateResponse function
+async function generateResponse(prompt, accommodationInfo, cuisine = null) {
     try {
         if (!prompt || !accommodationInfo) {
             throw new Error('Missing required parameters');
