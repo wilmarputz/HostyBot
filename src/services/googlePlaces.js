@@ -187,30 +187,32 @@ class GooglePlacesService {
         let score = 0;
         
         // Distance score (0-15 points) - Increased weight for distance
-        const distance = this.calculateDistance(
-            originLat,
-            originLng,
-            place.geometry.location.lat,
-            place.geometry.location.lng
-        );
-        
-        if (distance <= 500) { // Within 500m
-            score += 15;
-        } else if (distance <= 1000) { // Within 1km
-            score += 12;
-        } else if (distance <= 2000) { // Within 2km
-            score += 9;
-        } else if (distance <= 3000) { // Within 3km
-            score += 6;
-        } else if (distance <= 4000) { // Within 4km
-            score += 3;
+        if (place.geometry && place.geometry.location && originLat && originLng) {
+            const distance = this.calculateDistance(
+                originLat,
+                originLng,
+                place.geometry.location.lat,
+                place.geometry.location.lng
+            );
+            
+            if (distance <= 500) { // Within 500m
+                score += 15;
+            } else if (distance <= 1000) { // Within 1km
+                score += 12;
+            } else if (distance <= 2000) { // Within 2km
+                score += 9;
+            } else if (distance <= 3000) { // Within 3km
+                score += 6;
+            } else if (distance <= 4000) { // Within 4km
+                score += 3;
+            }
         }
-
+    
         // Open now bonus (5 points) - Higher priority for open restaurants
         if (place.opening_hours?.open_now) {
             score += 5;
         }
-
+    
         // Rating score (0-4 points) - Adjusted weight
         if (place.rating) {
             if (place.rating >= 4.5) score += 4;
@@ -226,14 +228,16 @@ class GooglePlacesService {
         else if (ratingCount >= 100) score += 1;
         
         // Name relevance (3 points) - Maintained weight for exact matches
-        const normalizedQuery = query.toLowerCase().trim();
-        const normalizedName = place.name.toLowerCase().trim();
-        if (normalizedName === normalizedQuery) {
-            score += 3;
-        } else if (normalizedName.includes(normalizedQuery)) {
-            score += 2;
+        if (query && place.name) {
+            const normalizedQuery = query.toLowerCase().trim();
+            const normalizedName = place.name.toLowerCase().trim();
+            if (normalizedName === normalizedQuery) {
+                score += 3;
+            } else if (normalizedName.includes(normalizedQuery)) {
+                score += 2;
+            }
         }
-
+    
         return score;
     }
 
@@ -288,24 +292,52 @@ class GooglePlacesService {
             }
 
             console.log(`Searching for restaurants with query: ${query}`);
+            
+            // Extract coordinates from location if it's a string
+            let originLat, originLng;
+            if (typeof location === 'string') {
+                // Get coordinates from the location string
+                const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(location)}&key=${this.apiKey}`;
+                const geocodeResponse = await axios.get(geocodeUrl);
+                
+                if (geocodeResponse.data.results && geocodeResponse.data.results.length > 0) {
+                    const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
+                    originLat = lat;
+                    originLng = lng;
+                } else {
+                    throw new Error(`Could not geocode location: ${location}`);
+                }
+            } else if (location && location.lat && location.lng) {
+                // Location is already an object with coordinates
+                originLat = location.lat;
+                originLng = location.lng;
+            } else {
+                throw new Error('Invalid location format');
+            }
+            
             const results = await this.searchNearbyPlaces(query, location, radius, type);
             
             // Get detailed information for each place
             const detailedResults = await Promise.all(
-                results.map(async place => {
-                    const details = await this.getPlaceDetails(place.place_id);
-                    return {
-                        name: place.name,
-                        address: details?.formatted_address || place.vicinity || 'Endereço não disponível',
-                        rating: place.rating || 0,
-                        userRatingsTotal: place.user_ratings_total || 0,
-                        priceLevel: details?.price_level || place.price_level,
-                        openNow: details?.current_opening_hours?.open_now || place.opening_hours?.open_now,
-                        phoneNumber: details?.formatted_phone_number,
-                        website: details?.website,
-                        types: place.types,
-                        relevanceScore: this.calculateRelevanceScore(place, query, location)
-                    };
+                results.slice(0, 10).map(async place => {
+                    try {
+                        const details = await this.getPlaceDetails(place.placeId);
+                        return {
+                            name: place.name,
+                            address: details?.formatted_address || place.address || 'Endereço não disponível',
+                            rating: place.rating || 0,
+                            userRatingsTotal: place.userRatingsTotal || 0,
+                            priceLevel: details?.price_level || place.priceLevel,
+                            openNow: details?.current_opening_hours?.open_now || place.openNow,
+                            phoneNumber: details?.formatted_phone_number,
+                            website: details?.website,
+                            types: place.types,
+                            relevanceScore: place.relevanceScore || 0
+                        };
+                    } catch (error) {
+                        console.error(`Error getting details for place ${place.name}:`, error);
+                        return place; // Return the original place if details fetch fails
+                    }
                 })
             );
     
@@ -317,7 +349,7 @@ class GooglePlacesService {
                 const cuisinePattern = new RegExp(cuisineKeywords.join('|'), 'i');
                 
                 // Filter results that match the cuisine in name or types
-                filteredResults = detailedResults.filter(place => {
+                const strictlyFilteredResults = detailedResults.filter(place => {
                     const nameMatch = cuisinePattern.test(place.name.toLowerCase());
                     const typesMatch = place.types && place.types.some(type => 
                         cuisinePattern.test(type.replace(/_/g, ' '))
@@ -325,17 +357,19 @@ class GooglePlacesService {
                     return nameMatch || typesMatch;
                 });
                 
-                // If filtering removed too many results, fall back to the original results
-                if (filteredResults.length < 2 && detailedResults.length > 0) {
-                    console.log('Too few results after cuisine filtering, using original results');
-                    filteredResults = detailedResults;
+                // If filtering removed too many results, use a more lenient approach
+                if (strictlyFilteredResults.length >= 2) {
+                    filteredResults = strictlyFilteredResults;
+                } else {
+                    console.log('Too few results after strict cuisine filtering, using original results');
                 }
             }
 
             return this.sortByRelevance(filteredResults);
         } catch (error) {
             console.error('Error getting nearby restaurants:', error);
-            throw error;
+            // Return empty array instead of throwing to prevent cascading errors
+            return [];
         }
     }
 
