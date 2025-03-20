@@ -145,8 +145,36 @@ class GooglePlacesService {
                 relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
             }));
 
+            // Log raw results for debugging
+            console.log('Resultados brutos da API:', response.data.results.length, 'lugares encontrados');
+
+            // Filter and map results with additional validation
+            const validResults = response.data.results
+                .filter(place => {
+                    if (!place.place_id || typeof place.place_id !== 'string' || place.place_id.trim() === '') {
+                        console.warn('Lugar encontrado sem place_id válido:', place.name);
+                        return false;
+                    }
+                    return true;
+                })
+                .map(place => ({
+                    name: place.name,
+                    address: place.formatted_address,
+                    rating: place.rating || 0,
+                    userRatingsTotal: place.user_ratings_total || 0,
+                    types: place.types || [],
+                    location: place.geometry.location,
+                    placeId: place.place_id.trim(),
+                    priceLevel: place.price_level,
+                    openNow: place.opening_hours?.open_now,
+                    photos: place.photos?.map(photo => photo.photo_reference) || [],
+                    relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
+                }));
+
+            console.log('Lugares válidos após filtragem:', validResults.length);
+
             // Sort results by relevance score
-            const sortedResults = this.sortByRelevance(results);
+            const sortedResults = this.sortByRelevance(validResults);
 
             // Cache the results
             this.cacheResults(cacheKey, sortedResults);
@@ -409,39 +437,51 @@ class GooglePlacesService {
 
     // Enhance getPlaceDetails to include more information
     async getPlaceDetails(placeId) {
+        // Check for valid placeId
+        if (!placeId || typeof placeId !== 'string' || placeId.trim() === '') {
+            console.warn('Attempted to get place details with invalid placeId:', placeId);
+            return null;
+        }
+
+        // Define valid fields in the correct scope
+        const validFields = [
+            'name',
+            'formatted_address',
+            'formatted_phone_number',
+            'website',
+            'opening_hours',
+            'price_level',
+            'rating',
+            'reviews',
+            'photos',
+            'editorial_summary',
+            'current_opening_hours',
+            'business_status',
+            'wheelchair_accessible_entrance',
+            'serves_vegetarian_food',
+            'serves_wine',
+            'serves_beer',
+            'delivery',
+            'dine_in',
+            'takeout'
+        ].join(',');
+
         try {
-            const fields = [
-                'name',
-                'formatted_address',
-                'formatted_phone_number',
-                'website',
-                'opening_hours',
-                'price_level',
-                'rating',
-                'reviews',
-                'photos',
-                'editorial_summary',
-                'current_opening_hours',
-                'business_status',
-                'wheelchair_accessible_entrance',
-                'serves_vegetarian_food',
-                'serves_wine',
-                'serves_beer',
-                'delivery',
-                'dine_in',
-                'takeout'
-            ].join(',');
+            console.log(`Buscando detalhes para placeId: ${placeId} (Tipo: ${typeof placeId})`);
 
             const url = `https://maps.googleapis.com/maps/api/place/details/json?` +
-                `place_id=${placeId}` +
-                `&fields=${fields}` +
+                `place_id=${encodeURIComponent(placeId)}` +
+                `&fields=${encodeURIComponent(validFields)}` +
                 `&language=pt-BR` +
                 `&key=${this.apiKey}`;
             
             const response = await axios.get(url);
-
-            console.log('Requesting placeId:', placeId, 'with fields:', validFields);
             console.log('API Response Status:', response.data.status);
+
+            if (response.data.status === 'INVALID_REQUEST') {
+                console.warn(`Invalid request for placeId: ${placeId}`);
+                return null;
+            }
 
             if (response.data.status !== 'OK') {
                 throw new Error(`Place details API error: ${response.data.status}`);
