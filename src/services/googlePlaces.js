@@ -5,6 +5,76 @@ class GooglePlacesService {
     constructor() {
         this.client = new Client({});
         this.apiKey = process.env.GOOGLE_PLACES_API_KEY;
+        this.EARTH_RADIUS_KM = 6371; // Earth's radius in kilometers
+    }
+
+    /**
+     * Validates a place based on multiple criteria
+     * @param {Object} place - The place object from Google Places API
+     * @returns {boolean} - Whether the place meets all validation criteria
+     */
+    validatePlace(place) {
+        // Basic validation checks
+        if (!place || typeof place !== 'object') {
+            console.warn('Invalid place object received');
+            return false;
+        }
+
+        // Business status validation
+        const validStatus = place.business_status === 'OPERATIONAL';
+        if (!validStatus) {
+            console.debug(`Place ${place.name} rejected: Not operational`);
+            return false;
+        }
+
+        // Rating and review count validation
+        const hasValidRating = typeof place.rating === 'number' && place.rating >= 3.5;
+        const hasEnoughReviews = typeof place.user_ratings_total === 'number' && place.user_ratings_total >= 10;
+        if (!hasValidRating || !hasEnoughReviews) {
+            console.debug(`Place ${place.name} rejected: Insufficient rating/reviews`);
+            return false;
+        }
+
+        // Type validation
+        const hasValidTypes = Array.isArray(place.types) && place.types.length >= 2;
+        if (!hasValidTypes) {
+            console.debug(`Place ${place.name} rejected: Invalid types`);
+            return false;
+        }
+
+        // Location validation
+        const hasValidLocation = place.geometry && 
+                                place.geometry.location && 
+                                typeof place.geometry.location.lat === 'number' && 
+                                typeof place.geometry.location.lng === 'number';
+        if (!hasValidLocation) {
+            console.debug(`Place ${place.name} rejected: Invalid location`);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Calculates the distance between two points using the Haversine formula
+     * @param {number} lat1 - Latitude of first point
+     * @param {number} lng1 - Longitude of first point
+     * @param {number} lat2 - Latitude of second point
+     * @param {number} lng2 - Longitude of second point
+     * @returns {number} - Distance in kilometers
+     */
+    calculateDistance(lat1, lng1, lat2, lng2) {
+        const toRad = (x) => (x * Math.PI) / 180;
+
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                  Math.sin(dLng / 2) * Math.sin(dLng / 2);
+
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return Math.round((this.EARTH_RADIUS_KM * c) * 100) / 100; // Round to 2 decimal places
     }
 
     /**
@@ -103,7 +173,9 @@ class GooglePlacesService {
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            return response.data.results.map(place => ({
+            const validPlaces = response.data.results
+                .filter(place => this.validatePlace(place))
+                .map(place => ({
                 name: place.name,
                 address: place.formatted_address,
                 rating: place.rating || 0,
@@ -112,8 +184,15 @@ class GooglePlacesService {
                 location: place.geometry.location,
                 placeId: place.place_id,
                 priceLevel: place.price_level,
-                openNow: place.opening_hours?.open_now
+                openNow: place.opening_hours?.open_now,
+                distance: this.calculateDistance(lat, lng, place.geometry.location.lat, place.geometry.location.lng),
+                mapUrl: `https://www.google.com/maps/place/?q=place_id:${place.place_id}`,
+                openingHours: place.opening_hours?.weekday_text || []
             }));
+
+            // Sort places by distance
+            validPlaces.sort((a, b) => a.distance - b.distance);
+            return validPlaces;
         } catch (error) {
             console.error('Error searching places:', error.message);
             return [];
