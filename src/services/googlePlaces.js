@@ -332,10 +332,14 @@ class GooglePlacesService {
 
     async getPlaceDetails(placeId) {
         try {
+            // Check for valid placeId
             if (!placeId) {
                 console.warn('Attempted to get place details with null or undefined placeId');
                 return null;
             }
+
+            // Log the placeId being used
+            console.log(`Fetching details for placeId: ${placeId}`);
 
             // Define fields explicitly and ensure they are valid
             const fields = [
@@ -347,6 +351,7 @@ class GooglePlacesService {
                 'business_status'
             ].join(',');
 
+            // Construct the URL with proper encoding
             const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?` +
                 `place_id=${encodeURIComponent(placeId)}` +
                 `&fields=${encodeURIComponent(fields)}` +
@@ -355,11 +360,13 @@ class GooglePlacesService {
             
             const response = await axios.get(detailsUrl);
             
+            // Handle INVALID_REQUEST error
             if (response.data.status === 'INVALID_REQUEST') {
                 console.warn(`Invalid request for placeId: ${placeId}`);
                 return null;
             }
             
+            // Check for successful response
             if (response.data.status !== 'OK') {
                 throw new Error(`Place details API error: ${response.data.status}`);
             }
