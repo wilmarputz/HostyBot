@@ -16,9 +16,7 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     const baseLocationInfo = `📍 **Endereço do Alojamento:**  
     **Rua:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}  
     **Bairro:** ${accommodationInfo.district || accommodationInfo.city}  
-    **Cidade:** ${accommodationInfo.city}
-    **País:** ${accommodationInfo.country || ''}`;
-    
+    **Cidade:** ${accommodationInfo.city}`;
 
     if (isTransportQuery || isAmenityQuery || isTouristQuery || isSpecialNeedsQuery) {
         return buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, {
@@ -34,100 +32,15 @@ function buildStructuredPrompt(prompt, accommodationInfo) {
     🌎 **Idiomas Suportados:** ${accommodationInfo.languages?.join(', ') || 'Português'}`;
 }
 
-async function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
+function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
     const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
-    const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia/i.test(prompt.toLowerCase());
     
     let categoryInfo = '';
     
-    if (isRestaurantQuery) {
-        try {
-            // Extract cuisine type from the prompt with improved pattern matching
-            let cuisine = null;
-            const cuisinePatterns = {
-                'brasileira': /comida\s+brasileira|culinária\s+brasileira|restaurante\s+brasileiro|prato\s+brasileiro|gastronomia\s+brasileira/i,
-                'italiana': /comida\s+italiana|culinária\s+italiana|restaurante\s+italiano|pizza|massa/i,
-                'japonesa': /comida\s+japonesa|culinária\s+japonesa|restaurante\s+japonês|sushi|japonês/i,
-                'chinesa': /comida\s+chinesa|culinária\s+chinesa|restaurante\s+chinês|chinês/i,
-                'indiana': /comida\s+indiana|culinária\s+indiana|restaurante\s+indiano|indiano/i,
-                'mexicana': /comida\s+mexicana|culinária\s+mexicana|restaurante\s+mexicano|mexicano|taco/i,
-                'portuguesa': /comida\s+portuguesa|culinária\s+portuguesa|restaurante\s+português|português/i,
-                'vegetariana': /comida\s+vegetariana|culinária\s+vegetariana|restaurante\s+vegetariano|vegetariano|vegano/i,
-                'açaí': /açaí|acai/i
-            };
-            
-            // Find the first matching cuisine type
-            for (const [type, pattern] of Object.entries(cuisinePatterns)) {
-                if (pattern.test(prompt.toLowerCase())) {
-                    cuisine = type;
-                    break;
-                }
-            }
-            
-            // If no specific cuisine was found but there's a generic food term, try to extract it
-            if (!cuisine) {
-                const genericCuisineMatch = prompt.toLowerCase().match(/comida\s+(\w+)|culinária\s+(\w+)|restaurante\s+(\w+)|(\w+)\s+food/i);
-                if (genericCuisineMatch) {
-                    // Find the first non-undefined capture group
-                    cuisine = genericCuisineMatch.slice(1).find(match => match !== undefined);
-                }
-            }
-            
-            console.log(`Detected cuisine type: ${cuisine || 'general'}`);
-            
-            // Get nearby restaurants using Google Places API
-            const placesData = await googlePlaces.getNearbyRestaurants(accommodationInfo.fullAddress, 3000, cuisine);
-            
-            if (placesData && placesData.length > 0) {
-                // Create a greeting that mentions the specific cuisine type
-                let greeting = '🍽️ ';
-                if (cuisine) {
-                    if (cuisine === 'brasileira') {
-                        greeting += 'Aqui estão algumas sugestões de restaurantes brasileiros próximos:';
-                    } else {
-                        greeting += `Aqui estão algumas sugestões de restaurantes de comida ${cuisine} próximos:`;
-                    }
-                } else {
-                    greeting += 'Aqui estão algumas sugestões de restaurantes próximos:';
-                }
-                
-                categoryInfo = `${greeting}\n\n`;
-                
-                placesData.slice(0, 3).forEach((place, index) => {
-                    const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
-                    const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
-                    const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
-                    
-                    categoryInfo += `${index + 1}. ${place.name}\n`;
-                    categoryInfo += `⭐ ${rating}${reviews}\n`;
-                    categoryInfo += `💰 Faixa de preço: ${price}\n`;
-                    categoryInfo += `📍 ${place.address || 'Endereço não disponível'}\n`;
-                    
-                    if (place.openNow !== undefined) {
-                        categoryInfo += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
-                    }
-                    
-                    categoryInfo += '\n';
-                });
-
-                categoryInfo += `⚠️ Aviso Importante\n`;
-                categoryInfo += '• Verifique os horários e disponibilidade atuais antes de visitar.\n';
-                categoryInfo += '• Entre em contato diretamente com o estabelecimento para mais informações.\n';
-            } else {
-                if (cuisine) {
-                    categoryInfo = `😕 Desculpe, não encontrei restaurantes de comida ${cuisine} próximos neste momento. Gostaria de sugestões de outros tipos de restaurantes na região?`;
-                } else {
-                    categoryInfo = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
-                }
-            }
-        } catch (error) {
-            console.error('Error fetching restaurant data:', error);
-            categoryInfo = '❌ Desculpe, ocorreu um erro ao buscar informações sobre restaurantes.';
-        }
-    } else if (isTransportQuery) {
+    if (isTransportQuery) {
         categoryInfo = `🚗 **Informações de Transporte:**
         **Pergunta sobre:** Transporte, como chegar, aeroporto, táxi, etc.
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}  
+        **Localização de Referência:** ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}
         **Dicas de Transporte:** ${accommodationInfo.transport_tips || 'Informação não disponível'}
         **Contexto Adicional:** Forneça informações sobre opções de transporte público, táxis, e aplicativos de transporte disponíveis em ${accommodationInfo.city}${accommodationInfo.country}. Mencione apenas serviços reais e conhecidos na região.`;
     } else if (isAmenityQuery) {
@@ -179,7 +92,7 @@ function buildSystemPrompt(accommodationInfo) {
         ? accommodationInfo.amenities.join(', ')
         : accommodationInfo.amenities || 'Informação não disponível';
 
-    return `Você é o assistente virtual do alojamento "${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}" localizado em ${accommodationInfo.country}.
+    return `Você é o assistente virtual do alojamento "${accommodationInfo.name}" localizado em ${accommodationInfo.city}, ${accommodationInfo.country || 'Brasil'}.
 
 Seu objetivo é fornecer informações precisas e úteis para os hóspedes, respondendo suas dúvidas sobre:
 1. O alojamento e suas comodidades
@@ -197,37 +110,36 @@ DIRETRIZES PARA RESPOSTAS:
 - Sempre priorize a precisão das informações
 - Quando não souber algo específico, seja honesto e ofereça alternativas
 
-DIRETRIZES DE FORMATAÇÃO PARA WHATSAPP:
-- Use asterisco simples para negrito: *texto em negrito*
-- Evite usar hashtags (#) para títulos, use emojis + negrito: "🏠 *Título da Seção*"
-- Use pontos ou emojis para listas: "• Item da lista" ou "📌 Item da lista"
-- Evite formatação complexa como tabelas ou código
-- Limite o uso de asteriscos apenas para negrito, não use para marcadores de lista
-- Separe seções com linhas em branco para melhor legibilidade
-- Mantenha parágrafos curtos para facilitar a leitura no WhatsApp
-- Evite usar sublinhado, itálico ou outros formatos que não funcionam bem no WhatsApp
-
 INFORMAÇÕES DO ALOJAMENTO:
 Nome: ${accommodationInfo.name}
 Endereço: ${accommodationInfo.street}, ${accommodationInfo.number}
 Bairro: ${accommodationInfo.district || ''}
 Cidade: ${accommodationInfo.city}
 CEP: ${accommodationInfo.postal_code}
-País: ${accommodationInfo.country}
 Check-in: ${accommodationInfo.check_in_time || 'Flexível'}
 Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
 Comodidades: ${amenities}
 Regras da casa: ${houseRules}
 
 DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
-- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização 
+- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização
 - Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
 - Recomende apenas lugares reais e conhecidos com base em: ${accommodationInfo.street} ${accommodationInfo.district || ''} ${accommodationInfo.city} ${accommodationInfo.postal_code}
+- Priorize lugares famosos, bem avaliados e populares na região
 - Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
 - Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
 - Para serviços, mencione o tipo de serviço e horário de funcionamento típico
 - Evite mencionar lugares muito específicos ou pouco conhecidos sem ter certeza da existência
-- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
+- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos
+
+FORMATO PARA RECOMENDAÇÕES:
+Ao recomendar estabelecimentos (restaurantes, lojas, atrações), siga este formato:
+- Nome do estabelecimento (apenas lugares reais e conhecidos)
+- Tipo/categoria (restaurante, museu, parque, etc.)
+- Breve descrição (1-2 frases)
+- Distância aproximada do alojamento (em km ou tempo de caminhada/carro)
+- Faixa de preço ($ a $$$$$), quando aplicável
+- Observação: "Recomendamos verificar horários e disponibilidade atuais"`;
 }
 
 // Modify the generateResponse function to include Google Places data
@@ -237,293 +149,76 @@ async function generateResponse(prompt, accommodationInfo) {
             throw new Error('Missing required parameters');
         }
 
-        // Define comprehensive query patterns with categories and variations
-        const QUERY_PATTERNS = {
-            restaurant: {
-                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
-                priority: ['restaurante', 'comida', 'gastronomia']
-            },
-            attraction: {
-                pattern: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
-                priority: ['ponto turístico', 'atração', 'turismo']
-            },
-            transport: {
-                pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
-                priority: ['transporte', 'como chegar', 'mobilidade']
-            }
-        };
-
+        // Check if this is a location-based query
         const promptLower = prompt.toLowerCase();
-        const location = `${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}`;
-
-        // Determine query types using the patterns
-        const queryTypes = Object.entries(QUERY_PATTERNS).reduce((types, [type, { pattern }]) => {
-            if (pattern.test(promptLower)) {
-                types.push(type);
-            }
-            return types;
-        }, []);
-
-        const isRestaurantQuery = queryTypes.includes('restaurant');
-        const isAttractionQuery = queryTypes.includes('attraction');
-        const isTransportQuery = queryTypes.includes('transport');
-
-        let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
-
-        // Handle restaurant queries
-        // Inside generateResponse function, update the restaurant query handling
-        if (isRestaurantQuery) {
+        const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar/.test(promptLower);
+        const isAttractionQuery = /turismo|visitar|atrações|pontos turísticos|o que fazer|museu|parque/.test(promptLower);
+        const isTransportQuery = /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber/.test(promptLower);
+        
+        // Build the structured prompt first
+        const structuredPrompt = buildStructuredPrompt(prompt, accommodationInfo);
+        let enhancedPrompt = structuredPrompt;
+        
+        // Fetch relevant place data if needed
+        if (isRestaurantQuery || isAttractionQuery || isTransportQuery) {
             try {
-                // Extract cuisine type from the query with improved pattern matching
-                let cuisine = null;
+                const location = accommodationInfo.fullAddress;
+                console.log(`Processing location query for: ${location}`);
                 
-                // Check for specific cuisine patterns in the prompt
-                const cuisinePatterns = {
-                    'brasileira': /comida\s+brasileira|culinária\s+brasileira|restaurante\s+brasileiro|prato\s+brasileiro|gastronomia\s+brasileira/i,
-                    'italiana': /comida\s+italiana|culinária\s+italiana|restaurante\s+italiano|pizza|massa/i,
-                    'japonesa': /comida\s+japonesa|culinária\s+japonesa|restaurante\s+japonês|sushi|japonês/i,
-                    'chinesa': /comida\s+chinesa|culinária\s+chinesa|restaurante\s+chinês|chinês/i,
-                    'indiana': /comida\s+indiana|culinária\s+indiana|restaurante\s+indiano|indiano/i,
-                    'mexicana': /comida\s+mexicana|culinária\s+mexicana|restaurante\s+mexicano|mexicano|taco/i,
-                    'portuguesa': /comida\s+portuguesa|culinária\s+portuguesa|restaurante\s+português|português/i,
-                    'vegetariana': /comida\s+vegetariana|culinária\s+vegetariana|restaurante\s+vegetariano|vegetariano|vegano/i,
-                    'açaí': /açaí|acai/i
-                };
+                let placesData = null;
                 
-                // Find the first matching cuisine type
-                for (const [type, pattern] of Object.entries(cuisinePatterns)) {
-                    if (pattern.test(promptLower)) {
-                        cuisine = type;
-                        break;
-                    }
-                }
-                
-                // If no specific cuisine was found but there's a generic food term, try to extract it
-                if (!cuisine) {
-                    const genericCuisineMatch = promptLower.match(/comida\s+(\w+)|culinária\s+(\w+)|restaurante\s+(\w+)|(\w+)\s+food/i);
-                    if (genericCuisineMatch) {
-                        // Find the first non-undefined capture group
-                        cuisine = genericCuisineMatch.slice(1).find(match => match !== undefined);
-                    }
-                }
-                
-                console.log(`Detected cuisine type: ${cuisine || 'general'}`);
-                
-                // MODIFICAÇÃO IMPORTANTE: Para consultas de restaurantes, sempre use a API do Google Places
-                // e nunca permita que o modelo gere respostas sem dados reais
                 if (isRestaurantQuery) {
-                    try {
-                        // Detectar tipo de culinária com melhor reconhecimento para "local" e "tradicional"
-                        let cuisine = null;
+                    const cuisineMatch = promptLower.match(/(comida|restaurante)\s+(\w+)/);
+                    const cuisine = cuisineMatch ? cuisineMatch[2] : null;
+                    console.log(`Searching for restaurants${cuisine ? ` (${cuisine})` : ''}`);
+                    placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
+                } else if (isAttractionQuery) {
+                    console.log('Searching for attractions');
+                    placesData = await googlePlaces.getNearbyAttractions(location);
+                } else if (isTransportQuery) {
+                    console.log('Searching for transportation options');
+                    placesData = await googlePlaces.getTransportationOptions(location);
+                }
+                
+                // Add places data to the prompt if available
+                if (placesData) {
+                    if (Array.isArray(placesData) && placesData.length > 0) {
+                        enhancedPrompt += '\n\n**Top 3 Recomendações Próximas:**\n';
                         
-                        // Adicionar padrões específicos para culinária local/tradicional
-                        const cuisinePatterns = {
-                            'local': /comida\s+local|culinária\s+local|gastronomia\s+local|prato\s+local|comida\s+típica|culinária\s+típica|prato\s+típico|comida\s+tradicional|culinária\s+tradicional|prato\s+tradicional|gastronomia\s+tradicional|comida\s+da\s+região|culinária\s+da\s+região|prato\s+da\s+região|gastronomia\s+da\s+região/i,
-                            'portuguesa': /comida\s+portuguesa|culinária\s+portuguesa|restaurante\s+português|português|prato\s+português|gastronomia\s+portuguesa/i,
-                            'brasileira': /comida\s+brasileira|culinária\s+brasileira|restaurante\s+brasileiro|prato\s+brasileiro|gastronomia\s+brasileira/i,
-                            'italiana': /comida\s+italiana|culinária\s+italiana|restaurante\s+italiano|pizza|massa/i,
-                            'japonesa': /comida\s+japonesa|culinária\s+japonesa|restaurante\s+japonês|sushi|japonês/i,
-                            'chinesa': /comida\s+chinesa|culinária\s+chinesa|restaurante\s+chinês|chinês/i,
-                            'indiana': /comida\s+indiana|culinária\s+indiana|restaurante\s+indiano|indiano/i,
-                            'mexicana': /comida\s+mexicana|culinária\s+mexicana|restaurante\s+mexicano|mexicano|taco/i,
-                            'vegetariana': /comida\s+vegetariana|culinária\s+vegetariana|restaurante\s+vegetariano|vegetariano|vegano/i,
-                            'açaí': /açaí|acai/i
-                        };
-                        
-                        // Encontrar o primeiro tipo de culinária correspondente
-                        for (const [type, pattern] of Object.entries(cuisinePatterns)) {
-                            if (pattern.test(promptLower)) {
-                                cuisine = type;
-                                break;
+                        // Limit to top 3 places
+                        placesData.slice(0, 3).forEach((place, index) => {
+                            enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
+                            if (place.rating) {
+                                enhancedPrompt += `   ⭐ ${place.rating}/5 (${place.userRatingsTotal || 0} avaliações)\n`;
                             }
-                        }
-                        
-                        // Se nenhum tipo específico foi encontrado, tente extrair de termos genéricos
-                        if (!cuisine) {
-                            const genericCuisineMatch = promptLower.match(/comida\s+(\w+)|culinária\s+(\w+)|restaurante\s+(\w+)|(\w+)\s+food/i);
-                            if (genericCuisineMatch) {
-                                cuisine = genericCuisineMatch.slice(1).find(match => match !== undefined);
+                            if (place.priceLevel !== undefined) {
+                                enhancedPrompt += `   💰 ${Array(place.priceLevel + 1).join('$')}\n`;
                             }
-                        }
+                        });
+                    } else if (!Array.isArray(placesData) && Object.keys(placesData).length > 0) {
+                        enhancedPrompt += '\n\n**Opções de Transporte Próximas:**\n';
                         
-                        console.log(`Detected cuisine type: ${cuisine || 'general'}`);
-                        
-                        // Para culinária local, use o país/cidade como referência
-                        if (cuisine === 'local') {
-                            // Se estamos em Portugal, buscar por comida portuguesa
-                            if (accommodationInfo.country && accommodationInfo.country.toLowerCase().includes('portugal')) {
-                                cuisine = 'portuguesa';
-                            } 
-                            // Se estamos no Brasil, buscar por comida brasileira
-                            else if (!accommodationInfo.country || accommodationInfo.country.toLowerCase().includes('brasil')) {
-                                cuisine = 'brasileira';
-                            }
-                            console.log(`Refined local cuisine to: ${cuisine}`);
-                        }
-                        
-                        // Obter restaurantes próximos usando a API do Google Places
-                        const placesData = await googlePlaces.getNearbyRestaurants(location, 3000, cuisine);
-                        
-                        // IMPORTANTE: Só prosseguir se tivermos dados reais
-                        if (placesData && placesData.length > 0) {
-                            // Criar uma saudação que mencione o tipo específico de culinária
-                            let greeting = '🍽️ ';
-                            if (cuisine) {
-                                if (cuisine === 'local') {
-                                    greeting += 'Aqui estão algumas sugestões de restaurantes com culinária local próximos:';
-                                } else if (cuisine === 'portuguesa') {
-                                    greeting += 'Aqui estão algumas sugestões de restaurantes portugueses próximos:';
-                                } else if (cuisine === 'brasileira') {
-                                    greeting += 'Aqui estão algumas sugestões de restaurantes brasileiros próximos:';
-                                } else {
-                                    greeting += `Aqui estão algumas sugestões de restaurantes de comida ${cuisine} próximos:`;
-                                }
-                            } else {
-                                greeting += 'Aqui estão algumas sugestões de restaurantes próximos:';
-                            }
-                            
-                            // Construir a resposta com dados reais
-                            let response = `Olá! 😊 ${greeting}\n\n`;
-                            
-                            // Título da seção
-                            let sectionTitle = 'Restaurantes';
-                            if (cuisine === 'local' || cuisine === 'portuguesa' || cuisine === 'brasileira') {
-                                sectionTitle += ' Locais';
-                            } else if (cuisine) {
-                                sectionTitle += ` ${cuisine.charAt(0).toUpperCase() + cuisine.slice(1)}`;
-                            }
-                            response += `🍴 *${sectionTitle} Próximos*\n\n`;
-                            
-                            // Adicionar cada restaurante
-                            placesData.slice(0, 3).forEach((place, index) => {
-                                const rating = place.rating ? `${place.rating.toFixed(1)} ★` : 'Novo';
-                                const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal})` : '';
-                                const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
+                        Object.entries(placesData).forEach(([type, places]) => {
+                            if (places && places.length > 0) {
+                                const typeLabels = {
+                                    'bus_station': '🚌 PONTOS DE ÔNIBUS',
+                                    'subway_station': '🚇 ESTAÇÕES DE METRÔ',
+                                    'train_station': '🚂 ESTAÇÕES DE TREM',
+                                    'taxi_stand': '🚕 PONTOS DE TÁXI'
+                                };
                                 
-                                response += `${index + 1}. *${place.name}*\n`;
-                                
-                                // Adicionar tipo de culinária se disponível
-                                if (place.types && place.types.length > 0) {
-                                    const cuisineType = place.types
-                                        .filter(type => !['restaurant', 'food', 'point_of_interest', 'establishment'].includes(type))
-                                        .map(type => type.replace(/_/g, ' '))
-                                        .join(', ');
-                                        
-                                    if (cuisineType) {
-                                        response += `- Culinária: ${cuisineType}\n`;
-                                    }
-                                }
-                                
-                                response += `⭐ ${rating}${reviews}\n`;
-                                response += `💰 Faixa de preço: ${price}\n`;
-                                response += `📍 ${place.address || 'Endereço não disponível'}\n`;
-                                
-                                if (place.openNow !== undefined) {
-                                    response += `${place.openNow ? '✅ Aberto agora' : '❌ Fechado'}\n`;
-                                }
-                                
-                                response += '\n';
-                            });
-                            
-                            // Adicionar aviso importante
-                            response += `⚠️ *Aviso Importante*\n`;
-                            response += '• Verifique os horários e disponibilidade atuais antes de visitar.\n';
-                            response += '• Entre em contato diretamente com o estabelecimento para mais informações.\n\n';
-                            
-                            response += `Se precisar de mais dicas ou ajuda, estou à disposição! 😊`;
-                            
-                            // Retornar a resposta completa com dados reais
-                            return response;
-                        } else {
-                            // Se não encontramos restaurantes, oferecer uma resposta honesta
-                            let noResultsResponse = '';
-                            if (cuisine) {
-                                noResultsResponse = `Olá! 😊 Desculpe, não encontrei restaurantes de comida ${cuisine} próximos neste momento. Gostaria de sugestões de outros tipos de restaurantes na região?`;
-                            } else {
-                                noResultsResponse = 'Olá! 😊 Desculpe, não encontrei restaurantes próximos neste momento.';
+                                enhancedPrompt += `\n${typeLabels[type] || type.toUpperCase()}:\n`;
+                                // Limit to top 3 places for each transport type
+                                places.slice(0, 3).forEach((place, index) => {
+                                    enhancedPrompt += `${index + 1}. ${place.name} - ${place.address || 'Endereço não disponível'}\n`;
+                                });
                             }
-                            return noResultsResponse;
-                        }
-                    } catch (error) {
-                        console.error('Error processing restaurant query:', error);
-                        return 'Desculpe, ocorreu um erro ao buscar informações sobre restaurantes. Posso ajudar com outra coisa?';
+                        });
                     }
                 }
-            } catch (error) {
-                console.error('Error in restaurant query:', error);
-                return 'Desculpe, ocorreu um erro ao processar sua consulta sobre restaurantes.';
+            } catch (placeError) {
+                console.error('Error fetching places data:', placeError);
             }
-        }
-
-        // Handle attraction queries
-        if (isAttractionQuery) {
-            try {
-                const placesData = await googlePlaces.getNearbyAttractions(location);
-
-                if (placesData && placesData.length > 0) {
-                    enhancedPrompt += '\n\n🎯 *Atrações Turísticas Próximas:*\n';
-                    enhancedPrompt += '\nAqui estão algumas atrações turísticas interessantes na região:\n';
-                    placesData.slice(0, 3).forEach((place, index) => {
-                        enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
-                        if (place.rating) {
-                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
-                        }
-                        if (place.openNow !== undefined) {
-                            enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
-                        }
-                    });
-                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
-                }
-            } catch (error) {
-                console.error('Error fetching attraction data:', error);
-            }
-        }
-
-        // Handle transport queries
-        if (isRestaurantQuery) {
-        categoryInfo = `🍽️ **Informações de Restaurantes:**
-        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
-        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
-    } else if (isTransportQuery) {
-            try {
-                const transportData = await googlePlaces.getTransportationOptions(location);
-
-                if (transportData && Object.keys(transportData).length > 0) {
-                    enhancedPrompt += '\n\n🚌 *Opções de Transporte Próximas:*\n';
-                    enhancedPrompt += '\nAqui estão as opções de transporte disponíveis na região:\n';
-
-                    const transportLabels = {
-                        'bus_station': '🚌 Pontos de Ônibus',
-                        'subway_station': '🚇 Estações de Metrô',
-                        'train_station': '🚂 Estações de Trem',
-                        'taxi_stand': '🚕 Pontos de Táxi'
-                    };
-
-                    for (const [type, places] of Object.entries(transportData)) {
-                        if (places && places.length > 0) {
-                            enhancedPrompt += `\n*${transportLabels[type] || type}:*\n`;
-                            places.slice(0, 2).forEach((place, index) => {
-                                enhancedPrompt += `${index + 1}. *${place.name}*\n`;
-                                enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
-                                if (place.rating) {
-                                    enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
-                                }
-                            });
-                        }
-                    }
-                    enhancedPrompt += '\n📌 *Recomendamos verificar horários de funcionamento e disponibilidade atuais.*'
-                }
-            } catch (error) {
-                console.error('Error fetching transport data:', error);
-                enhancedPrompt += '\n\n❌ Desculpe, ocorreu um erro ao buscar informações sobre transporte.';
-            }
-        }
-        // Add context awareness based on multiple matches
-        const hasMultipleTypes = queryTypes.length > 1;
-        if (hasMultipleTypes) {
-            console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
         }
         
         // Rest of your existing code for API calls with retries

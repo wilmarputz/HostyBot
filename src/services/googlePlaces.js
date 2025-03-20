@@ -5,9 +5,6 @@ class GooglePlacesService {
     constructor() {
         this.client = new Client({});
         this.apiKey = process.env.GOOGLE_PLACES_API_KEY;
-        // Add cache for search results
-        this.cache = new Map();
-        this.cacheDuration = 10 * 60 * 1000; // 10 minutes
     }
 
     /**
@@ -68,21 +65,6 @@ class GooglePlacesService {
 
     async searchNearbyPlaces(query, location, radius = 5000, type = null) {
         try {
-            // Add search ranking parameters
-            const rankByParams = {
-                rating: true,           // Consider place rating
-                userRatingsTotal: true, // Consider number of ratings
-                prominence: true        // Consider place prominence
-            };
-
-            // Clean and enhance the search query
-            const enhancedQuery = this.enhanceSearchQuery(query, type);
-            
-            // Get cached results if available
-            const cacheKey = `${enhancedQuery}-${location}-${radius}-${type}`;
-            const cachedResults = this.getCachedResults(cacheKey);
-            if (cachedResults) return cachedResults;
-
             // Extract postal code from location if present
             const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
             const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
@@ -107,39 +89,21 @@ class GooglePlacesService {
             const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
             console.log(`Found coordinates: ${lat}, ${lng}`);
             
-            // Build search URL with rankBy=distance
-            let searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
+            // Build search URL
+            let searchUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&location=${lat},${lng}&radius=${radius}&language=pt-BR&key=${this.apiKey}`;
             
             if (type) {
                 searchUrl += `&type=${type}`;
             }
             
-            let response = await axios.get(searchUrl);
-            
-            // Implement fallback if no results found
-            if (response.data.results.length === 0 && type) {
-                // Try again without type restriction
-                searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&rankby=distance&keyword=${encodeURIComponent(query)}&language=pt-BR&key=${this.apiKey}`;
-                response = await axios.get(searchUrl);
-            }
+            const response = await axios.get(searchUrl);
             
             if (response.data.status !== 'OK') {
                 console.error('Places API error:', response.data);
                 throw new Error(`Places API error: ${response.data.status}`);
             }
 
-            // Calculate distances and filter results within radius
-            const results = response.data.results
-                .filter(place => {
-                    const distance = this.calculateDistance(
-                        lat,
-                        lng,
-                        place.geometry.location.lat,
-                        place.geometry.location.lng
-                    );
-                    return distance <= radius;
-                })
-                .map(place => ({
+            return response.data.results.map(place => ({
                 name: place.name,
                 address: place.formatted_address,
                 rating: place.rating || 0,
@@ -148,295 +112,17 @@ class GooglePlacesService {
                 location: place.geometry.location,
                 placeId: place.place_id,
                 priceLevel: place.price_level,
-                openNow: place.opening_hours?.open_now,
-                photos: place.photos?.map(photo => photo.photo_reference) || [],
-                relevanceScore: this.calculateRelevanceScore(place, query, lat, lng)
+                openNow: place.opening_hours?.open_now
             }));
-
-            // Sort results by relevance score
-            const sortedResults = this.sortByRelevance(results);
-
-            // Cache the results
-            this.cacheResults(cacheKey, sortedResults);
-
-            return sortedResults;
         } catch (error) {
             console.error('Error searching places:', error.message);
             return [];
         }
     }
 
-    // New helper methods for enhanced search functionality
-    enhanceSearchQuery(query, type) {
-        // Remove special characters and normalize spaces
-        let enhancedQuery = query.trim().toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '');
-
-        // Add type-specific keywords
-        if (type === 'restaurant') {
-            enhancedQuery += ' restaurante comida';
-        } else if (type === 'tourist_attraction') {
-            enhancedQuery += ' ponto turístico atração';
-        }
-
-        return enhancedQuery;
-    }
-
-    calculateRelevanceScore(place, query, originLat, originLng) {
-        let score = 0;
-        
-        // Distance score (0-15 points) - Increased weight for distance
-        if (place.geometry && place.geometry.location && originLat && originLng) {
-            const distance = this.calculateDistance(
-                originLat,
-                originLng,
-                place.geometry.location.lat,
-                place.geometry.location.lng
-            );
-            
-            if (distance <= 500) { // Within 500m
-                score += 15;
-            } else if (distance <= 1000) { // Within 1km
-                score += 12;
-            } else if (distance <= 2000) { // Within 2km
-                score += 9;
-            } else if (distance <= 3000) { // Within 3km
-                score += 6;
-            } else if (distance <= 4000) { // Within 4km
-                score += 3;
-            }
-        }
-    
-        // Open now bonus (5 points) - Higher priority for open restaurants
-        if (place.opening_hours?.open_now) {
-            score += 5;
-        }
-    
-        // Rating score (0-4 points) - Adjusted weight
-        if (place.rating) {
-            if (place.rating >= 4.5) score += 4;
-            else if (place.rating >= 4.0) score += 3;
-            else if (place.rating >= 3.5) score += 2;
-            else if (place.rating >= 3.0) score += 1;
-        }
-        
-        // Number of ratings weight (0-3 points) - Adjusted for reliability
-        const ratingCount = place.user_ratings_total || 0;
-        if (ratingCount >= 1000) score += 3;
-        else if (ratingCount >= 500) score += 2;
-        else if (ratingCount >= 100) score += 1;
-        
-        // Name relevance (3 points) - Maintained weight for exact matches
-        if (query && place.name) {
-            const normalizedQuery = query.toLowerCase().trim();
-            const normalizedName = place.name.toLowerCase().trim();
-            if (normalizedName === normalizedQuery) {
-                score += 3;
-            } else if (normalizedName.includes(normalizedQuery)) {
-                score += 2;
-            }
-        }
-    
-        return score;
-    }
-
-    sortByRelevance(results) {
-        return results.sort((a, b) => b.relevanceScore - a.relevanceScore);
-    }
-
-    calculateDistance(lat1, lon1, lat2, lon2) {
-        const R = 6371e3; // Earth's radius in meters
-        const φ1 = lat1 * Math.PI/180;
-        const φ2 = lat2 * Math.PI/180;
-        const Δφ = (lat2-lat1) * Math.PI/180;
-        const Δλ = (lon2-lon1) * Math.PI/180;
-
-        const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
-                Math.cos(φ1) * Math.cos(φ2) *
-                Math.sin(Δλ/2) * Math.sin(Δλ/2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-
-        return R * c; // Distance in meters
-    }
-
-    getCachedResults(key) {
-        const cached = this.cache.get(key);
-        if (cached && Date.now() - cached.timestamp < this.cacheDuration) {
-            return cached.data;
-        }
-        return null;
-    }
-
-    async getNearbyRestaurants(location, radius = 3000, cuisine = null, priceLevel = null) {
-        try {
-            let query = 'restaurante';
-            let type = 'restaurant';
-            
-            // Handle specific query types
-            if (prompt.includes('café') || prompt.includes('breakfast')) {
-                query = 'café breakfast';
-                type = 'cafe';
-            } else if (prompt.includes('barato')) {
-                priceLevel = 'low';
-            }
-            
-            // Enhance cuisine detection
-            if (cuisine) {
-                const cuisineMap = {
-                    'japonesa': 'japanese restaurant sushi',
-                    'café': 'cafe coffee breakfast',
-                    'barato': 'cheap restaurant',
-                    'brasileira': 'restaurante brasileiro comida brasileira feijoada churrascaria',
-                    'italiana': 'restaurante italiano pizza pasta',
-                    'japonesa': 'restaurante japonês sushi',
-                    'chinesa': 'restaurante chinês comida chinesa',
-                    'indiana': 'restaurante indiano comida indiana',
-                    'mexicana': 'restaurante mexicano comida mexicana',
-                    'portuguesa': 'restaurante português comida portuguesa',
-                    'vegetariana': 'restaurante vegetariano vegano',
-                    'açaí': 'açaí açaí bowl'
-                };
-                
-                query = cuisineMap[cuisine.toLowerCase()] || `${cuisine} restaurant`;
-            }
-
-            // Get places from Google API
-            const results = await this.searchNearbyPlaces(query, location, radius, type);
-            
-            // Filter by price level if specified
-            let filteredResults = results;
-            if (priceLevel === 'low') {
-                filteredResults = results.filter(place => place.priceLevel <= 2);
-            }
-
-            // Get detailed information
-            const detailedResults = await Promise.all(
-                filteredResults.slice(0, 5).map(async place => {
-                    try {
-                        const details = await this.getPlaceDetails(place.placeId);
-                        return {
-                            ...place,
-                            ...details,
-                            relevanceScore: this.calculateRelevanceScore(place, query)
-                        };
-                    } catch (error) {
-                        console.error(`Error getting details for place ${place.name}:`, error);
-                        return place;
-                    }
-                })
-            );
-
-            return this.sortByRelevance(detailedResults);
-        } catch (error) {
-            console.error('Error in getNearbyRestaurants:', error);
-            throw error;
-        }
-    }
-
-    async getNearbyAttractions(location, radius = 5000) {
-        try {
-            const results = await this.searchNearbyPlaces('pontos turísticos', location, radius, 'tourist_attraction');
-            
-            return results.map(place => ({
-                name: place.name,
-                address: place.formatted_address || 'Endereço não disponível',
-                rating: place.rating || 0,
-                userRatingsTotal: place.user_ratings_total || 0,
-                types: place.types,
-                location: place.geometry.location,
-                placeId: place.place_id,
-                photos: place.photos?.map(photo => photo.photo_reference) || []
-            }));
-        } catch (error) {
-            console.error('Error getting nearby attractions:', error);
-            throw error;
-        }
-    }
-
     async getPlaceDetails(placeId) {
         try {
-            const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,formatted_phone_number,website,current_opening_hours,delivery,dine_in,takeout&language=pt-BR&key=${this.apiKey}`;
-            
-            const response = await axios.get(detailsUrl);
-            
-            if (response.data.status !== 'OK') {
-                console.error('Place Details API error:', response.data);
-                return null;
-            }
-            
-            return response.data.result;
-        } catch (error) {
-            console.error('Error getting place details:', error);
-            return null;
-        }
-    }
-
-    async getTransportationOptions(location, radius = 3000) {
-        try {
-            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
-            const results = {};
-            
-            for (const type of transportTypes) {
-                const places = await this.searchNearbyPlaces(
-                    type.replace('_', ' '),
-                    location,
-                    radius,
-                    type
-                );
-                
-                results[type] = places.map(place => ({
-                    name: place.name,
-                    address: place.formatted_address || 'Endereço não disponível',
-                    location: place.geometry.location,
-                    placeId: place.place_id
-                }));
-            }
-            
-            return results;
-        } catch (error) {
-            console.error('Error getting transportation options:', error);
-            throw error;
-        }
-    }
-
-    cacheResults(key, data) {
-        this.cache.set(key, {
-            data,
-            timestamp: Date.now()
-        });
-    }
-
-    // Enhance getPlaceDetails to include more information
-    async getPlaceDetails(placeId) {
-        try {
-            const fields = [
-                'name',
-                'formatted_address',
-                'formatted_phone_number',
-                'website',
-                'opening_hours',
-                'price_level',
-                'rating',
-                'reviews',
-                'photos',
-                'editorial_summary',
-                'current_opening_hours',
-                'business_status',
-                'wheelchair_accessible_entrance',
-                'serves_vegetarian_food',
-                'serves_wine',
-                'serves_beer',
-                'delivery',
-                'dine_in',
-                'takeout'
-            ].join(',');
-
-            const url = `https://maps.googleapis.com/maps/api/place/details/json?` +
-                `place_id=${placeId}` +
-                `&fields=${fields}` +
-                `&language=pt-BR` +
-                `&key=${this.apiKey}`;
+            const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,formatted_phone_number,website,opening_hours,price_level,rating,reviews&language=pt-BR&key=${this.apiKey}`;
             
             const response = await axios.get(url);
 
@@ -448,6 +134,66 @@ class GooglePlacesService {
         } catch (error) {
             console.error('Error getting place details:', error.message);
             return null;
+        }
+    }
+
+    // Helper method to get restaurants near a location
+    async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
+        const query = cuisine ? `${cuisine} restaurants` : 'restaurants';
+        return this.searchNearbyPlaces(query, location, radius, 'restaurant');
+    }
+
+    // Helper method to get attractions near a location
+    async getNearbyAttractions(location, radius = 5000) {
+        return this.searchNearbyPlaces('attractions', location, radius, 'tourist_attraction');
+    }
+
+    // Helper method to get transportation options
+    async getTransportationOptions(location, radius = 3000) {
+        try {
+            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
+            const results = {};
+            
+            // Extract postal code from location if present
+            const postalCodeMatch = location.match(/\b(\d{4}-\d{3}|\d{5}-\d{3}|\d{7}|\d{8})\b/);
+            const postalCode = postalCodeMatch ? postalCodeMatch[1] : null;
+            
+            // Format location with postal code for better geocoding
+            const formattedLocation = postalCode 
+                ? this.formatLocationWithPostalCode(location, postalCode)
+                : location;
+            
+            // Get coordinates first
+            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedLocation)}&key=${this.apiKey}`;
+            const geocodeResponse = await axios.get(geocodeUrl);
+            
+            if (!geocodeResponse.data.results || geocodeResponse.data.results.length === 0) {
+                throw new Error(`Could not find coordinates for location: ${formattedLocation}`);
+            }
+
+            const { lat, lng } = geocodeResponse.data.results[0].geometry.location;
+            
+            // Get each transport type
+            for (const type of transportTypes) {
+                const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${radius}&type=${type}&language=pt-BR&key=${this.apiKey}`;
+                const response = await axios.get(url);
+                
+                if (response.data.status === 'OK') {
+                    results[type] = response.data.results.map(place => ({
+                        name: place.name,
+                        address: place.vicinity,
+                        location: place.geometry.location,
+                        placeId: place.place_id
+                    }));
+                } else {
+                    results[type] = [];
+                }
+            }
+            
+            return results;
+        } catch (error) {
+            console.error('Error getting transportation options:', error.message);
+            return {};
         }
     }
 }
