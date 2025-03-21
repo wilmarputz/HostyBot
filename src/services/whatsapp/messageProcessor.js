@@ -30,6 +30,20 @@ class MessageProcessor {
 
     async handleTextMessage(from, text) {
         try {
+            // Handle language selection
+            if (/^[1-3]$/.test(text)) {
+                const languageMap = {
+                    '1': 'pt',
+                    '2': 'en',
+                    '3': 'es'
+                };
+                const language = languageMap[text];
+                if (language) {
+                    this.sessionManager.setSession(from, null, null, language);
+                    return;
+                }
+            }
+
             const session = this.sessionManager.getSession(from);
             if (!session) {
                 await this.messageHandler.sendMessage(from, this.messageBuilder.buildErrorMessage(
@@ -79,10 +93,11 @@ class MessageProcessor {
             }
         } catch (error) {
             console.error('Error in handleTextMessage:', error);
+            const session = this.sessionManager.getSession(from);
             const errorMessage = this.messageBuilder.buildErrorMessage(
                 error,
                 null,
-                session?.language || this.sessionManager.languageManager.defaultLanguage
+                session ? session.language : this.sessionManager.languageManager.defaultLanguage
             );
             await this.messageHandler.sendMessage(from, errorMessage);
         }
