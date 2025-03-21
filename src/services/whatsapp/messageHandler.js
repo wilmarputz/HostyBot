@@ -1,7 +1,10 @@
 class MessageHandler {
-    constructor(client, phoneNumber) {
+    constructor(client, phoneNumber, sessionManager, languageManager) {
         this.client = client;
         this.phoneNumber = phoneNumber;
+        this.sessionManager = sessionManager;
+        this.languageManager = languageManager;
+        this.messageBuilder = new MessageBuilder();
     }
 
     async sendMessage(to, message) {

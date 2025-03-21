@@ -3,8 +3,10 @@ const MessageBuilder = require('./messageBuilder');
 const { generateResponse } = require('../deepseek');
 
 class MessageProcessor {
-    constructor(messageHandler) {
+    constructor(messageHandler, sessionManager) {
         this.messageHandler = messageHandler;
+        this.sessionManager = sessionManager;
+        this.messageBuilder = new MessageBuilder();
     }
 
     async handleIncomingMessage(from, body) {
@@ -29,8 +31,12 @@ class MessageProcessor {
     async handleTextMessage(from, text) {
         try {
             const session = this.sessionManager.getSession(from);
-            if (!session?.accommodationInfo) {
-                await this.messageHandler.sendMessage(from, 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO');
+            if (!session) {
+                await this.messageHandler.sendMessage(from, this.messageBuilder.buildErrorMessage(
+                    new Error('no_session'),
+                    null,
+                    this.sessionManager.languageManager.defaultLanguage
+                ));
                 return;
             }
 
@@ -44,10 +50,11 @@ class MessageProcessor {
 
             try {
                 // Show typing indicator
-                const typingIndicator = MessageBuilder.buildTypingIndicator(
+                const typingIndicator = this.messageBuilder.buildTypingIndicator(
                     isRestaurantQuery ? 'restaurant' : 
                     isAttractionQuery ? 'attraction' : 
                     isTransportQuery ? 'transport' : null,
+                    session.language,
                     cuisineType
                 );
 
@@ -57,20 +64,27 @@ class MessageProcessor {
 
                 // Generate and send response
                 const response = await generateResponse(text, session.accommodationInfo, cuisineType);
-                await this.messageHandler.sendMessage(from, response);
+                const formattedResponse = this.messageBuilder.formatResponse(response, session.language);
+                await this.messageHandler.sendMessage(from, formattedResponse);
             } catch (error) {
                 console.error('Error generating response:', error);
-                const errorMessage = MessageBuilder.buildErrorMessage(
+                const errorMessage = this.messageBuilder.buildErrorMessage(
                     error,
                     isRestaurantQuery ? 'restaurant' : 
                     isAttractionQuery ? 'attraction' : 
-                    isTransportQuery ? 'transport' : null
+                    isTransportQuery ? 'transport' : null,
+                    session.language
                 );
                 await this.messageHandler.sendMessage(from, errorMessage);
             }
         } catch (error) {
             console.error('Error in handleTextMessage:', error);
-            await this.messageHandler.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente.');
+            const errorMessage = this.messageBuilder.buildErrorMessage(
+                error,
+                null,
+                session?.language || this.sessionManager.languageManager.defaultLanguage
+            );
+            await this.messageHandler.sendMessage(from, errorMessage);
         }
     }
 }
