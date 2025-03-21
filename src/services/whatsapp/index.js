@@ -1,6 +1,6 @@
 const twilio = require('twilio');
 const { getAccommodationInfo } = require('../supabase');
-const SessionManager = require('./SessionManager');
+const SessionManager = require('./sessionManager');
 const MessageHandler = require('./MessageHandler');
 const MessageProcessor = require('./messageProcessor');
 const MessageBuilder = require('./messageBuilder');
