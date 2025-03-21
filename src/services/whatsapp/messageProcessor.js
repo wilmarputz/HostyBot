@@ -39,7 +39,16 @@ class MessageProcessor {
                 };
                 const language = languageMap[text];
                 if (language) {
-                    this.sessionManager.setSession(from, null, null, language);
+                    const session = this.sessionManager.getSession(from);
+                    if (session) {
+                        this.sessionManager.setLanguage(from, language);
+                        const confirmation = this.sessionManager.languageManager.getMessage('languageSelection.confirmation', language);
+                        await this.messageHandler.sendMessage(from, confirmation);
+                        
+                        // Send welcome message after language selection
+                        const welcomeMessage = this.messageBuilder.buildWelcomeMessage(session.accommodationInfo, session.language);
+                        await this.messageHandler.sendMessage(from, welcomeMessage);
+                    }
                     return;
                 }
             }
