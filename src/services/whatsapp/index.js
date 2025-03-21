@@ -11,8 +11,8 @@ class WhatsAppBot {
         this.client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
         this.phoneNumber = process.env.TWILIO_PHONE_NUMBER;
         this.sessionManager = new SessionManager();
-        this.messageHandler = new MessageHandler(this.client, this.phoneNumber);
-        this.messageProcessor = new MessageProcessor(this.messageHandler);
+        this.messageHandler = new MessageHandler(this.client, this.phoneNumber, this.sessionManager, this.languageManager);
+        this.messageProcessor = new MessageProcessor(this.messageHandler, this.sessionManager);
         this.messageBuilder = new MessageBuilder();
         this.languageManager = new LanguageManager();
     }
