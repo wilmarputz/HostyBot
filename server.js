@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const twilio = require('twilio');
-const TwilioWhatsAppBot = require('./src/services/twilio');
+const TwilioWhatsAppBot = require('./src/services/whatsapp');
 const { validateEnvironment, PORT } = require('./src/config/environment');
 
 // Initialize Express app
