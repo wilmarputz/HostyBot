@@ -1,3 +1,5 @@
+const MessageBuilder = require('./messageBuilder');
+
 class MessageHandler {
     constructor(client, phoneNumber, sessionManager, languageManager) {
         this.client = client;
