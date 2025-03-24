@@ -141,54 +141,44 @@ class TwilioWhatsAppBot {
     }
 
     buildWelcomeMessage(accommodationInfo, checkIn, checkOut) {
-        // Format house_rules as a string if it's an array
-        const houseRules = Array.isArray(accommodationInfo.house_rules) 
-            ? accommodationInfo.house_rules.join('\n• ')
-            : accommodationInfo.house_rules || 'Pergunte-me sobre as regras da casa!';
-            
-        // Format languages as a string if it's an array
-        const languages = Array.isArray(accommodationInfo.languages)
-            ? accommodationInfo.languages.join(', ')
-            : accommodationInfo.languages || 'Português, English, Español';
-            
-        return `✨ Bem-vindo ao *${accommodationInfo.name}!*
-
-Olá! Sou o HostyBot, seu assistente virtual 24/7. Estou aqui para tornar sua estadia mais prática e agradável! 😊
-
-📌 *Como Posso Ajudar?*
-• Informações sobre o alojamento e comodidades 🏠
-• Dicas de restaurantes e atrações próximas 🍽️🎡
-• Opções de transporte na região 🚕🚌
-• Regras da casa e procedimentos importantes 📜
-• Horários e serviços disponíveis ⏰
-• Recomendações personalizadas ✨
-
-🏡 *Detalhes do Alojamento*
-📍 *Endereço:*
-${accommodationInfo.street}, ${accommodationInfo.number}
-${accommodationInfo.district ? accommodationInfo.district + ', ' : ''}${accommodationInfo.city}
-📮 *Código Postal:* ${accommodationInfo.postal_code}
-
-⏳ *Horários:*
-✔️ Check-in: ${checkIn}
-✔️ Check-out: ${checkOut}
-
-
-💡 *Como Usar o HostyBot?*
-✔️ Faça perguntas de forma clara e direta
-✔️ Use palavras-chave como "restaurante", "turismo", "transporte"
-✔️ Peça recomendações específicas (ex: "restaurante italiano próximo")
-✔️ Pergunte sobre horários, regras ou comodidades
-✔️ Solicite informações sobre a região
-
-🤖 *Exemplos de Perguntas:*
-• "Quais são os restaurantes mais próximos?" 🍕
-• "Como chego ao centro da cidade?" 🏙️
-• "Qual o horário do check-out?" ⏰
-• "Tem academia por perto?" 🏋️
-• "O que tem para fazer na região?" 🎭
-
-💫 *Estou aqui para ajudar! Pergunte o que quiser!* 😃`;
+        const address = `${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.district}, ${accommodationInfo.city}`;
+        const postalCode = accommodationInfo.postal_code;
+        
+        return `✨ Bem-vindo ao ${accommodationInfo.name}! ✨
+    
+    📍 Endereço: ${address} - CEP: ${postalCode}
+    
+    👋 Olá! Sou o Hosty, seu assistente virtual 24/7. Posso ajudar com:
+    ✔️ Informações sobre o alojamento 🏠
+    ✔️ Restaurantes e atrações 🍽️🎡
+    ✔️ Transporte 🚖🚌
+    ✔️ Regras e horários ⏰
+    
+    🌍 Atendo em vários idiomas, mas posso ter limitações em alguns.
+    
+    ✨ Welcome to ${accommodationInfo.name}! ✨
+    
+    📍 Address: ${address} - ZIP: ${postalCode}
+    
+    👋 Hi! I'm Hosty, your 24/7 virtual assistant. I can help with:
+    ✔️ Accommodation info 🏠
+    ✔️ Restaurants & attractions 🍽️🎡
+    ✔️ Transport 🚖🚌
+    ✔️ Rules & schedules ⏰
+    
+    🌍 I support multiple languages, but some may have limitations.
+    
+    ✨ ¡Bienvenido a ${accommodationInfo.name}! ✨
+    
+    📍 Dirección: ${address} - CP: ${postalCode}
+    
+    👋 ¡Hola! Soy Hosty, tu asistente virtual 24/7. Puedo ayudarte con:
+    ✔️ Información del alojamiento 🏠
+    ✔️ Restaurantes y atracciones 🍽️🎡
+    ✔️ Transporte 🚖🚌
+    ✔️ Reglas y horarios ⏰
+    
+    🌍 Atiendo en varios idiomas, pero algunos pueden tener limitaciones.`;
     }
     // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
     
