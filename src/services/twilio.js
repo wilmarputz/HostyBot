@@ -144,41 +144,45 @@ class TwilioWhatsAppBot {
         const address = `${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.district}, ${accommodationInfo.city}`;
         const postalCode = accommodationInfo.postal_code;
         
-        return `✨ Bem-vindo ao ${accommodationInfo.name}! ✨
-    
-    📍 Endereço: ${address} - CEP: ${postalCode}
-    
-    👋 Olá! Sou o Hosty, seu assistente virtual 24/7. Posso ajudar com:
-    ✔️ Informações sobre o alojamento 🏠
-    ✔️ Restaurantes e atrações 🍽️🎡
-    ✔️ Transporte 🚖🚌
-    ✔️ Regras e horários ⏰
-    
-    🌍 Atendo em vários idiomas, mas posso ter limitações em alguns.
-    --------------------------
-    ✨ Welcome to ${accommodationInfo.name}! ✨
-    
-    📍 Address: ${address} - ZIP: ${postalCode}
-    
-    👋 Hi! I'm Hosty, your 24/7 virtual assistant. I can help with:
-    ✔️ Accommodation info 🏠
-    ✔️ Restaurants & attractions 🍽️🎡
-    ✔️ Transport 🚖🚌
-    ✔️ Rules & schedules ⏰
-    
-    🌍 I support multiple languages, but some may have limitations.
-    --------------------------
-    ✨ ¡Bienvenido a ${accommodationInfo.name}! ✨
-    
-    📍 Dirección: ${address} - CP: ${postalCode}
-    
-    👋 ¡Hola! Soy Hosty, tu asistente virtual 24/7. Puedo ayudarte con:
-    ✔️ Información del alojamiento 🏠
-    ✔️ Restaurantes y atracciones 🍽️🎡
-    ✔️ Transporte 🚖🚌
-    ✔️ Reglas y horarios ⏰
-    
-    🌍 Atiendo en varios idiomas, pero algunos pueden tener limitaciones.`;
+        return `✨ Bem-vindo ao ${accommodationInfo.name}! ✨  
+
+📍 **Endereço:** ${address} - CEP: ${postalCode}  
+
+👋 Olá! Sou **Hosty**, seu assistente virtual 24/7. Posso te ajudar com:  
+- 🏠 Alojamento  
+- 🍽️ Restaurantes & atrações  
+- 🚖 Transporte  
+- 📜 Regras & horários  
+
+🌍 **Atendo em vários idiomas, mas alguns podem ter limitações.**  
+
+--------------------------  
+
+✨ **Welcome to ${accommodationInfo.name}!** ✨  
+
+📍 **Address:** ${address} - ZIP: ${postalCode}  
+
+👋 Hi! I'm **Hosty**, your 24/7 virtual assistant. I can help with:  
+- 🏠 Accommodation  
+- 🍽️ Restaurants & attractions  
+- 🚖 Transport  
+- 📜 Rules & schedules  
+
+🌍 **I support multiple languages, but some may have limitations.**  
+
+--------------------------  
+
+✨ **¡Bienvenido a ${accommodationInfo.name}!** ✨  
+
+📍 **Dirección:** ${address} - CP: ${postalCode}  
+
+👋 ¡Hola! Soy **Hosty**, tu asistente virtual 24/7. Puedo ayudarte con:  
+- 🏠 Alojamiento  
+- 🍽️ Restaurantes & atracciones  
+- 🚖 Transporte  
+- 📜 Reglas & horarios  
+
+🌍 **Atiendo en varios idiomas, pero algunos pueden tener limitaciones.** `;
     }
     // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
     
