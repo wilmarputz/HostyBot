@@ -155,7 +155,7 @@ class TwilioWhatsAppBot {
     ✔️ Regras e horários ⏰
     
     🌍 Atendo em vários idiomas, mas posso ter limitações em alguns.
-    
+    --------------------------
     ✨ Welcome to ${accommodationInfo.name}! ✨
     
     📍 Address: ${address} - ZIP: ${postalCode}
@@ -167,7 +167,7 @@ class TwilioWhatsAppBot {
     ✔️ Rules & schedules ⏰
     
     🌍 I support multiple languages, but some may have limitations.
-    
+    --------------------------
     ✨ ¡Bienvenido a ${accommodationInfo.name}! ✨
     
     📍 Dirección: ${address} - CP: ${postalCode}
