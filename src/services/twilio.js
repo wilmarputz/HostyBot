@@ -146,43 +146,43 @@ class TwilioWhatsAppBot {
         
         return `✨ Bem-vindo ao ${accommodationInfo.name}! ✨  
 
-📍 **Endereço:** ${address} - CEP: ${postalCode}  
+📍 *Endereço:* ${address} - CEP: ${postalCode}  
 
-👋 Olá! Sou **Hosty**, seu assistente virtual 24/7. Posso te ajudar com:  
+👋 Olá! Sou *Hosty*, seu assistente virtual 24/7. Posso te ajudar com:  
 - 🏠 Alojamento  
 - 🍽️ Restaurantes & atrações  
 - 🚖 Transporte  
 - 📜 Regras & horários  
 
-🌍 **Atendo em vários idiomas, mas alguns podem ter limitações.**  
+🌍 *Atendo em vários idiomas, mas alguns podem ter limitações.*
 
 --------------------------  
 
-✨ **Welcome to ${accommodationInfo.name}!** ✨  
+✨ *Welcome to ${accommodationInfo.name}!* ✨  
 
-📍 **Address:** ${address} - ZIP: ${postalCode}  
+📍 *Address:* ${address} - ZIP: ${postalCode}  
 
-👋 Hi! I'm **Hosty**, your 24/7 virtual assistant. I can help with:  
+👋 Hi! I'm *Hosty*, your 24/7 virtual assistant. I can help with:  
 - 🏠 Accommodation  
 - 🍽️ Restaurants & attractions  
 - 🚖 Transport  
 - 📜 Rules & schedules  
 
-🌍 **I support multiple languages, but some may have limitations.**  
+🌍 *I support multiple languages, but some may have limitations.*
 
 --------------------------  
 
-✨ **¡Bienvenido a ${accommodationInfo.name}!** ✨  
+✨ *¡Bienvenido a ${accommodationInfo.name}!* ✨  
 
-📍 **Dirección:** ${address} - CP: ${postalCode}  
+📍 *Dirección:* ${address} - CP: ${postalCode}  
 
-👋 ¡Hola! Soy **Hosty**, tu asistente virtual 24/7. Puedo ayudarte con:  
+👋 ¡Hola! Soy *Hosty*, tu asistente virtual 24/7. Puedo ayudarte con:  
 - 🏠 Alojamiento  
 - 🍽️ Restaurantes & atracciones  
 - 🚖 Transporte  
 - 📜 Reglas & horarios  
 
-🌍 **Atiendo en varios idiomas, pero algunos pueden tener limitaciones.** `;
+🌍 *Atiendo en varios idiomas, pero algunos pueden tener limitaciones.* `;
     }
     // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
     
