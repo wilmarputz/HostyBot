@@ -2,16 +2,25 @@ const twilio = require('twilio');
 const { getAccommodationInfo } = require('./supabase');
 const { generateResponse, limitMessageSize } = require('./deepseek');
 
+/**
+ * TwilioWhatsAppBot - Class responsible for handling WhatsApp messaging through Twilio
+ * Manages user sessions, message handling, and responses for the accommodation booking system
+ */
 class TwilioWhatsAppBot {
     constructor() {
+        // Initialize Twilio client with credentials from environment variables
         this.client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
         this.phoneNumber = process.env.TWILIO_PHONE_NUMBER;
+        // Store user sessions in memory
         this.sessions = new Map();
         
-        // Clean up old sessions every hour
+        // Cleanup inactive sessions every hour to prevent memory leaks
         setInterval(() => this.cleanupSessions(), 60 * 60 * 1000);
     }
 
+    /**
+     * Removes sessions that have been inactive for more than 24 hours
+     */
     cleanupSessions() {
         const now = Date.now();
         const expirationTime = 24 * 60 * 60 * 1000; // 24 hours
@@ -24,6 +33,11 @@ class TwilioWhatsAppBot {
         }
     }
 
+    /**
+     * Sends a WhatsApp message, handling message size limits and splitting if necessary
+     * @param {string} to - Recipient phone number
+     * @param {string} message - Message content to send
+     */
     async sendMessage(to, message) {
         try {
             const MAX_MESSAGE_LENGTH = 1600; // Limite máximo do WhatsApp
@@ -83,6 +97,11 @@ class TwilioWhatsAppBot {
         }
     }
 
+    /**
+     * Main entry point for handling incoming WhatsApp messages
+     * Processes commands, maintains sessions, and routes messages
+     * @param {Object} body - Twilio webhook request body
+     */
     async handleIncomingMessage(body) {
         const from = body.From.replace('whatsapp:', '');
         const message = body.Body;
@@ -115,6 +134,11 @@ class TwilioWhatsAppBot {
         }
     }
 
+    /**
+     * Handles the initial #CODE command to start a new session
+     * @param {string} from - Sender's phone number
+     * @param {string} code - Accommodation code
+     */
     async handleStartCommand(from, code) {
         try {
             const accommodationInfo = await getAccommodationInfo(code);
@@ -140,6 +164,13 @@ class TwilioWhatsAppBot {
         }
     }
 
+    /**
+     * Builds the trilingual welcome message with accommodation details
+     * @param {Object} accommodationInfo - Accommodation information
+     * @param {string} checkIn - Check-in time
+     * @param {string} checkOut - Check-out time
+     * @returns {string} Formatted welcome message in PT, EN, and ES
+     */
     buildWelcomeMessage(accommodationInfo, checkIn, checkOut) {
         const address = `${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.district}, ${accommodationInfo.city}`;
         const postalCode = accommodationInfo.postal_code;
@@ -186,22 +217,29 @@ class TwilioWhatsAppBot {
     }
     // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
     
+    /**
+     * Processes text messages and generates appropriate responses
+     * Handles different types of queries (restaurants, attractions, transport)
+     * @param {string} from - Sender's phone number
+     * @param {string} text - Message content
+     */
     async handleTextMessage(from, text) {
         try {
+            // Get user session
             const session = this.sessions.get(from);
             if (!session?.accommodationInfo) {
                 await this.sendMessage(from, 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO');
                 return;
             }
     
-            // Define comprehensive query patterns with cuisine types
+            // Query patterns for different types of requests
             const queryPatterns = {
                 restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/,
                 attraction: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/,
                 transport: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/
             };
             
-            // Define cuisine types to detect specific food queries
+            // Patterns for specific cuisine types
             const cuisinePatterns = {
                 pizza: /pizza|pizzaria|pizzas/i,
                 burger: /hamburguer|burger|burguer|lanche|hambúrguer/i,
