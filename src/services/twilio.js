@@ -227,94 +227,189 @@ class TwilioWhatsAppBot {
         try {
             // Get user session
             const session = this.sessions.get(from);
+            const language = detectLanguage(text);
+
             if (!session?.accommodationInfo) {
-                await this.sendMessage(from, 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO');
+                await this.sendMessage(from, getStatusMessage('noSession', language));
                 return;
             }
-    
-            // Query patterns for different types of requests
-            const queryPatterns = {
-                restaurant: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/,
-                attraction: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/,
-                transport: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/
-            };
-            
-            // Patterns for specific cuisine types
-            const cuisinePatterns = {
-                pizza: /pizza|pizzaria|pizzas/i,
-                burger: /hamburguer|burger|burguer|lanche|hambúrguer/i,
-                sushi: /japonês|japonesa|sushi|japa|sashimi|temaki/i,
-                chinese: /chinês|chinesa|china food|comida chinesa/i,
-                italian: /italiano|italiana|massa|massas|pasta/i,
-                brazilian: /brasileiro|brasileira|feijoada|churrasco/i,
-                mexican: /mexicano|mexicana|tacos|burrito|nachos/i,
-                indian: /indiano|indiana|curry|tandoori/i,
-                vegetarian: /vegetariano|vegano|vegan|natural|orgânico/i,
-                seafood: /peixe|mariscos|seafood|pescados|camarão|lagosta/i,
-                arabic: /árabe|arábica|shawarma|kebab|falafel/i,
-                portuguese: /portuguesa|português|bacalhau|pastel de nata/i
-            };
-            
+
             const textLower = text.toLowerCase();
-            const isRestaurantQuery = queryPatterns.restaurant.test(textLower);
-            const isAttractionQuery = queryPatterns.attraction.test(textLower);
-            const isTransportQuery = queryPatterns.transport.test(textLower);
-            
-            // Detect specific cuisine type
+            const isRestaurantQuery = queryPatterns.restaurant[language].test(textLower);
+            const isAttractionQuery = queryPatterns.attraction[language].test(textLower);
+            const isTransportQuery = queryPatterns.transport[language].test(textLower);
+
             let cuisineType = null;
             if (isRestaurantQuery) {
-                for (const [cuisine, pattern] of Object.entries(cuisinePatterns)) {
-                    if (pattern.test(textLower)) {
+                for (const [cuisine, patterns] of Object.entries(cuisinePatterns)) {
+                    if (patterns[language].test(textLower)) {
                         cuisineType = cuisine;
                         break;
                     }
                 }
             }
-            
+
             try {
-                // Show appropriate typing indicator based on query type
                 if (isRestaurantQuery) {
-                    if (cuisineType) {
-                        await this.sendMessage(from, `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...`);
-                    } else {
-                        await this.sendMessage(from, '🍽️ Buscando os melhores restaurantes próximos...');
-                    }
+                    await this.sendMessage(from, getStatusMessage('restaurant', language, cuisineType));
                 } else if (isAttractionQuery) {
-                    await this.sendMessage(from, '🎯 Buscando atrações turísticas próximas...');
+                    await this.sendMessage(from, getStatusMessage('attraction', language));
                 } else if (isTransportQuery) {
-                    await this.sendMessage(from, '🚌 Buscando opções de transporte próximas...');
+                    await this.sendMessage(from, getStatusMessage('transport', language));
                 }
-                
-                // Pass the cuisine type to generateResponse
-                const response = await generateResponse(text, session.accommodationInfo, cuisineType);
+
+                const response = await generateResponse(text, session.accommodationInfo, cuisineType, language);
                 await this.sendMessage(from, response);
             } catch (error) {
                 console.error('Error generating response:', error);
-                
-                // Provide context-aware error messages
-                let errorMessage = '🔧 ';
-                if (isRestaurantQuery) {
-                    errorMessage += 'Não consegui buscar informações sobre restaurantes no momento.';
-                } else if (isAttractionQuery) {
-                    errorMessage += 'Não consegui buscar informações sobre atrações turísticas no momento.';
-                } else if (isTransportQuery) {
-                    errorMessage += 'Não consegui buscar informações sobre transporte no momento.';
+
+                if (error.message.includes('temporariamente indisponível') || 
+                    error.message.includes('temporarily unavailable') || 
+                    error.message.includes('temporalmente no disponible')) {
+                    await this.sendMessage(from, getStatusMessage('unavailable', language));
                 } else {
-                    errorMessage += 'Não consegui processar sua mensagem no momento.';
-                }
-                errorMessage += ' Por favor, tente novamente em alguns instantes.';
-                
-                if (error.message.includes('temporariamente indisponível')) {
-                    await this.sendMessage(from, '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.');
-                } else {
-                    await this.sendMessage(from, errorMessage);
+                    await this.sendMessage(from, getStatusMessage('error', language));
                 }
             }
         } catch (error) {
             console.error('Error in handleTextMessage:', error);
-            await this.sendMessage(from, 'Desculpe, não consegui processar sua mensagem. Por favor, tente novamente.');
+            await this.sendMessage(from, getStatusMessage('error', language));
         }
     }
 }
 
 module.exports = TwilioWhatsAppBot;
+
+// Language detection patterns
+const languagePatterns = {
+    english: /^[a-zA-Z\s\d!@#$%^&*(),.?":{}|<>]*$/,
+    spanish: /[áéíóúüñ¿¡]/i,
+    portuguese: /[ãõêâôç]/i
+};
+
+// Multilingual query patterns
+const queryPatterns = {
+    restaurant: {
+        pt: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
+        en: /restaurant|eat|dinner|lunch|coffee|bar|food|cuisine|gastronomy|pizzeria|cafe|bakery|dessert|ice\s*cream|delivery|meal|snack|happy\s*hour/i,
+        es: /restaurante|comer|cenar|almuerzo|café|bar|comida|cocina|gastronomía|pizzería|cafetería|panadería|postre|helado|delivery|comida|merienda|happy\s*hour/i
+    },
+    attraction: {
+        pt: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
+        en: /tourism|visit|attractions?|tourist\s*spots?|what\s*to\s*do|museum|park|beach|mall|theater|cinema|church|cathedral|monument|historic\s*center|square|fair|market|gallery|exhibition|show|event/i,
+        es: /turismo|visitar|atracciones?|puntos?\s*turísticos?|qué\s*hacer|museo|parque|playa|centro\s*comercial|teatro|cine|iglesia|catedral|monumento|centro\s*histórico|plaza|feria|mercado|galería|exposición|espectáculo|evento/i
+    },
+    transport: {
+        pt: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
+        en: /airport|arrive|transport|bus|subway|metro|taxi|uber|99|cabify|how\s*to\s*get|station|train|transfer|shuttle|mobility|car\s*rental|rental|bicycle|bike|scooter|van|terminal|bus\s*station/i,
+        es: /aeropuerto|llegar|transporte|autobús|metro|taxi|uber|99|cabify|cómo\s*llegar|estación|tren|transfer|shuttle|movilidad|alquiler\s*de\s*coche|alquiler|bicicleta|bici|patinete|van|terminal|estación\s*de\s*autobuses/i
+    }
+};
+
+// Multilingual cuisine patterns
+const cuisinePatterns = {
+    pizza: {
+        pt: /pizza|pizzaria|pizzas/i,
+        en: /pizza|pizzeria|pizzas/i,
+        es: /pizza|pizzería|pizzas/i
+    },
+    burger: {
+        pt: /hamburguer|burger|burguer|lanche|hambúrguer/i,
+        en: /hamburger|burger|sandwich/i,
+        es: /hamburguesa|burger|bocadillo/i
+    },
+    sushi: {
+        pt: /japonês|japonesa|sushi|japa|sashimi|temaki/i,
+        en: /japanese|sushi|sashimi|temaki/i,
+        es: /japonés|japonesa|sushi|sashimi|temaki/i
+    },
+    chinese: {
+        pt: /chinês|chinesa|china\s*food|comida\s*chinesa/i,
+        en: /chinese|china\s*food|chinese\s*food/i,
+        es: /chino|china|comida\s*china/i
+    },
+    italian: {
+        pt: /italiano|italiana|massa|massas|pasta/i,
+        en: /italian|pasta|noodles/i,
+        es: /italiano|italiana|pasta|fideos/i
+    },
+    brazilian: {
+        pt: /brasileiro|brasileira|feijoada|churrasco/i,
+        en: /brazilian|feijoada|barbecue/i,
+        es: /brasileño|brasileña|feijoada|churrasco/i
+    },
+    mexican: {
+        pt: /mexicano|mexicana|tacos|burrito|nachos/i,
+        en: /mexican|tacos|burrito|nachos/i,
+        es: /mexicano|mexicana|tacos|burrito|nachos/i
+    },
+    indian: {
+        pt: /indiano|indiana|curry|tandoori/i,
+        en: /indian|curry|tandoori/i,
+        es: /indio|india|curry|tandoori/i
+    },
+    vegetarian: {
+        pt: /vegetariano|vegano|vegan|natural|orgânico/i,
+        en: /vegetarian|vegan|natural|organic/i,
+        es: /vegetariano|vegano|natural|orgánico/i
+    },
+    seafood: {
+        pt: /peixe|mariscos|seafood|pescados|camarão|lagosta/i,
+        en: /fish|seafood|shellfish|shrimp|lobster/i,
+        es: /pescado|mariscos|seafood|camarón|langosta/i
+    },
+    arabic: {
+        pt: /árabe|arábica|shawarma|kebab|falafel/i,
+        en: /arabic|arabian|shawarma|kebab|falafel/i,
+        es: /árabe|arábica|shawarma|kebab|falafel/i
+    },
+    portuguese: {
+        pt: /portuguesa|português|bacalhau|pastel\s*de\s*nata/i,
+        en: /portuguese|cod|custard\s*tart/i,
+        es: /portuguesa|portugués|bacalao|pastel\s*de\s*nata/i
+    }
+};
+
+// Detect message language
+function detectLanguage(text) {
+    if (languagePatterns.spanish.test(text)) return 'es';
+    if (languagePatterns.portuguese.test(text)) return 'pt';
+    return 'en'; // Default to English if no specific patterns are found
+}
+
+// Get status message based on language
+function getStatusMessage(type, language, cuisineType = null) {
+    const messages = {
+        restaurant: {
+            pt: cuisineType ? `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...` : '🍽️ Buscando os melhores restaurantes próximos...',
+            en: cuisineType ? `🍽️ Looking for the best ${cuisineType} restaurants nearby...` : '🍽️ Looking for the best restaurants nearby...',
+            es: cuisineType ? `🍽️ Buscando los mejores restaurantes de ${cuisineType} cercanos...` : '🍽️ Buscando los mejores restaurantes cercanos...'
+        },
+        attraction: {
+            pt: '🎯 Buscando atrações turísticas próximas...',
+            en: '🎯 Looking for tourist attractions nearby...',
+            es: '🎯 Buscando atracciones turísticas cercanas...'
+        },
+        transport: {
+            pt: '🚌 Buscando opções de transporte próximas...',
+            en: '🚌 Looking for transport options nearby...',
+            es: '🚌 Buscando opciones de transporte cercanas...'
+        },
+        error: {
+            pt: '🔧 Não consegui processar sua mensagem no momento. Por favor, tente novamente.',
+            en: '🔧 I couldn\'t process your message at the moment. Please try again.',
+            es: '🔧 No pude procesar tu mensaje en este momento. Por favor, inténtalo de nuevo.'
+        },
+        noSession: {
+            pt: 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO',
+            en: 'Please start the conversation by sending #ACCOMMODATION_CODE',
+            es: 'Por favor, inicia la conversación enviando #CÓDIGO_DE_ALOJAMIENTO'
+        },
+        unavailable: {
+            pt: '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.',
+            en: '🔌 Our AI service is temporarily unavailable. Please try again in a few moments or contact the host directly.',
+            es: '🔌 Nuestro servicio de IA está temporalmente no disponible. Por favor, inténtalo de nuevo en unos momentos o contacta directamente con el anfitrión.'
+        }
+    };
+    return messages[type][language];
+}
