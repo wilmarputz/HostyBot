@@ -225,7 +225,6 @@ class TwilioWhatsAppBot {
      */
     async handleTextMessage(from, text) {
         try {
-            // Get user session
             const session = this.sessions.get(from);
             const language = detectLanguage(text);
 
@@ -234,46 +233,21 @@ class TwilioWhatsAppBot {
                 return;
             }
 
-            const textLower = text.toLowerCase();
-            const isRestaurantQuery = queryPatterns.restaurant[language].test(textLower);
-            const isAttractionQuery = queryPatterns.attraction[language].test(textLower);
-            const isTransportQuery = queryPatterns.transport[language].test(textLower);
-
-            let cuisineType = null;
-            if (isRestaurantQuery) {
-                for (const [cuisine, patterns] of Object.entries(cuisinePatterns)) {
-                    if (patterns[language].test(textLower)) {
-                        cuisineType = cuisine;
-                        break;
-                    }
-                }
-            }
-
             try {
-                if (isRestaurantQuery) {
-                    await this.sendMessage(from, getStatusMessage('restaurant', language, cuisineType));
-                } else if (isAttractionQuery) {
-                    await this.sendMessage(from, getStatusMessage('attraction', language));
-                } else if (isTransportQuery) {
-                    await this.sendMessage(from, getStatusMessage('transport', language));
-                }
-
-                const response = await generateResponse(text, session.accommodationInfo, cuisineType, language);
+                await this.sendMessage(from, getStatusMessage('processing', language));
+                const response = await generateResponse(text, session.accommodationInfo);
                 await this.sendMessage(from, response);
             } catch (error) {
                 console.error('Error generating response:', error);
-
-                if (error.message.includes('temporariamente indisponível') || 
-                    error.message.includes('temporarily unavailable') || 
-                    error.message.includes('temporalmente no disponible')) {
-                    await this.sendMessage(from, getStatusMessage('unavailable', language));
-                } else {
-                    await this.sendMessage(from, getStatusMessage('error', language));
-                }
+                const errorMessage = error.message.includes('Failed to process') || error.message.includes('Desculpe')
+                    ? error.message
+                    : getStatusMessage('error', language);
+                await this.sendMessage(from, errorMessage);
             }
         } catch (error) {
             console.error('Error in handleTextMessage:', error);
-            await this.sendMessage(from, getStatusMessage('error', language));
+            const langForError = detectLanguage(text);
+            await this.sendMessage(from, getStatusMessage('error', langForError));
         }
     }
 }
@@ -378,22 +352,12 @@ function detectLanguage(text) {
 }
 
 // Get status message based on language
-function getStatusMessage(type, language, cuisineType = null) {
+function getStatusMessage(type, language) {
     const messages = {
-        restaurant: {
-            pt: cuisineType ? `🍽️ Buscando os melhores restaurantes de ${cuisineType} próximos...` : '🍽️ Buscando os melhores restaurantes próximos...',
-            en: cuisineType ? `🍽️ Looking for the best ${cuisineType} restaurants nearby...` : '🍽️ Looking for the best restaurants nearby...',
-            es: cuisineType ? `🍽️ Buscando los mejores restaurantes de ${cuisineType} cercanos...` : '🍽️ Buscando los mejores restaurantes cercanos...'
-        },
-        attraction: {
-            pt: '🎯 Buscando atrações turísticas próximas...',
-            en: '🎯 Looking for tourist attractions nearby...',
-            es: '🎯 Buscando atracciones turísticas cercanas...'
-        },
-        transport: {
-            pt: '🚌 Buscando opções de transporte próximas...',
-            en: '🚌 Looking for transport options nearby...',
-            es: '🚌 Buscando opciones de transporte cercanas...'
+        processing: {
+            pt: '⏳ Processando sua solicitação...',
+            en: '⏳ Processing your request...',
+            es: '⏳ Procesando su solicitud...'
         },
         error: {
             pt: '🔧 Não consegui processar sua mensagem no momento. Por favor, tente novamente.',

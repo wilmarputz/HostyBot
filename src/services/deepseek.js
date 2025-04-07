@@ -1,450 +1,370 @@
-const axios = require('axios');
+/**
+ * services/deepseek.js
+ *
+ * Responsável por interagir com a API DeepSeek para classificar intenções e gerar respostas,
+ * orquestrando chamadas condicionais à API do Google Places.
+ */
 
+const axios = require('axios');
+const googlePlaces = require('./googlePlaces'); // Importa o serviço do Google Places
+
+// Carrega as variáveis de ambiente para a API DeepSeek
 const DEEPSEEK_API_ENDPOINT = process.env.DEEPSEEK_API_ENDPOINT;
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
 
-const googlePlaces = require('./googlePlaces');
-
-function buildStructuredPrompt(prompt, accommodationInfo) {
-    const promptLower = prompt.toLowerCase();
-    
-    const isTransportQuery = /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber/.test(promptLower);
-    const isAmenityQuery = /wifi|ar condicionado|piscina|equipamento|disponível|comodidade/.test(promptLower);
-    const isTouristQuery = /turismo|visitar|atrações|pontos turísticos|o que fazer/.test(promptLower);
-    const isSpecialNeedsQuery = /acessibilidade|cadeirante|deficiência|necessidades especiais/.test(promptLower);
-
-    const baseLocationInfo = `📍 **Endereço do Alojamento:**  
-    **Rua:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}  
-    **Bairro:** ${accommodationInfo.district || accommodationInfo.city}  
-    **Cidade:** ${accommodationInfo.city}
-    **País:** ${accommodationInfo.country || ''}`;
-    
-
-    if (isTransportQuery || isAmenityQuery || isTouristQuery || isSpecialNeedsQuery) {
-        return buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, {
-            isTransportQuery,
-            isAmenityQuery,
-            isTouristQuery,
-            isSpecialNeedsQuery
-        });
-    }
-
-    return `💬 **Pergunta do Hóspede:** "${prompt}"  
-    ${baseLocationInfo}  
-    🌎 **Idiomas Suportados:** ${accommodationInfo.languages?.join(', ') || 'Português'}`;
-}
-
-function buildCategoryPrompt(prompt, accommodationInfo, baseLocationInfo, categories) {
-    const { isTransportQuery, isAmenityQuery, isTouristQuery, isSpecialNeedsQuery } = categories;
-    const isRestaurantQuery = /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia/i.test(prompt.toLowerCase());
-    
-    let categoryInfo = '';
-    
-    if (isRestaurantQuery) {
-        categoryInfo = `🍽️ **Informações de Restaurantes:**
-        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`;
-    } else if (isTransportQuery) {
-        return `🚖 **Informações sobre Transporte**  
-${baseLocationInfo}  
-
-**Pergunta do hóspede:** "${prompt}"  
-
-🛣️ **Dicas do Anfitrião:** ${accommodationInfo.transport_tips || 'Não informado'}  
-
-✅ **Por favor, forneça detalhes sobre:**  
-1. Opções de transporte disponíveis (Uber, táxi, transporte público).  
-2. Tempo médio de deslocamento até os principais pontos de interesse.  
-3. Custos aproximados (se aplicável).  
-4. Recomendações específicas do anfitrião.  
-🎯 **Responda de forma clara e objetiva!**`;
-    } else if (isAmenityQuery) {
-        return `🏡 **Comodidades e Equipamentos**  
-${baseLocationInfo}  
-
-**Pergunta do hóspede:** "${prompt}"  
-
-🔒 **Restrições do Alojamento:** ${accommodationInfo.restrictions || 'Nenhuma'}  
-
-✅ **Informe ao hóspede:**  
-1. Se a comodidade solicitada está disponível.  
-2. Condições de uso (horários, custos adicionais).  
-3. Restrições importantes (se houver).  
-🎯 **Seja claro e direto!**`;
-    } else if (isTouristQuery) {
-        return `🌍 **Atrações Turísticas Próximas**  
-${baseLocationInfo}  
-
-**Pergunta do hóspede:** "${prompt}"  
-
-🗺️ **Guia Turístico Disponível?** ${accommodationInfo.tourist_guide ? 'Sim' : 'Não'}  
-
-✅ **Forneça detalhes sobre:**  
-1. Principais pontos turísticos próximos.  
-2. Distância e opções de transporte.  
-3. Horários de funcionamento e custos (se relevante).  
-🎯 **Use emojis e seja objetivo!**`;
-    } else if (isSpecialNeedsQuery) {
-        // Handle accessibility as an array
-        const accessibilityInfo = Array.isArray(accommodationInfo.accessibility)
-            ? accommodationInfo.accessibility.join(', ')
-            : accommodationInfo.accessibility || 'Informação não disponível';
-            
-        categoryInfo = `♿ **Acessibilidade:**
-        **Pergunta sobre:** Necessidades especiais, acessibilidade, etc.
-        **Informações de Acessibilidade:** ${accessibilityInfo}`;
-    }
-    
-    return `💬 **Pergunta do Hóspede:** "${prompt}"
-    ${baseLocationInfo}
-    ${categoryInfo}
-    🌎 **Idiomas Suportados:** ${Array.isArray(accommodationInfo.languages) ? accommodationInfo.languages.join(', ') : accommodationInfo.languages || 'Português'}`;
-}
-
+/**
+ * Constrói o prompt do sistema para a IA, definindo seu papel, diretrizes e informações da acomodação.
+ * @param {object} accommodationInfo - Objeto contendo informações detalhadas da acomodação.
+ * @returns {string} - O prompt do sistema formatado.
+ */
 function buildSystemPrompt(accommodationInfo) {
-    // Format house_rules as a string if it's an array
-    const houseRules = Array.isArray(accommodationInfo.house_rules) 
+    const houseRules = Array.isArray(accommodationInfo.house_rules)
         ? accommodationInfo.house_rules.join('\n- ')
         : accommodationInfo.house_rules || 'Informação não disponível';
-        
-    // Format amenities as a string if it's an array
     const amenities = Array.isArray(accommodationInfo.amenities)
         ? accommodationInfo.amenities.join(', ')
         : accommodationInfo.amenities || 'Informação não disponível';
+    const languages = Array.isArray(accommodationInfo.languages)
+        ? accommodationInfo.languages.join(', ')
+        : accommodationInfo.languages || 'Português';
 
-    return `Você é o assistente virtual do alojamento "${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}" localizado em ${accommodationInfo.country}.
+    // Inclui a instrução reforçada sobre como lidar com perguntas gerais vs. recomendações
+    return `Você é o assistente virtual do alojamento "${accommodationInfo.name}" localizado em ${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}. Seu nome é Hosty.
 
 Seu objetivo é fornecer informações precisas e úteis para os hóspedes, respondendo suas dúvidas sobre:
-1. O alojamento e suas comodidades
-2. Regras da casa e procedimentos
+1. O alojamento e suas comodidades (${amenities})
+2. Regras da casa e procedimentos (Check-in: ${accommodationInfo.check_in_time || 'Flexível'}, Check-out: ${accommodationInfo.check_out_time || 'Flexível'}, Regras: ${houseRules})
 3. Atrações turísticas próximas
 4. Opções de transporte
 5. Restaurantes e serviços nas proximidades
-6. Qualquer outra informação que possa melhorar a estadia do hóspede
+6. Perguntas gerais sobre a cultura, comida ou área local
+7. Qualquer outra informação que possa melhorar a estadia do hóspede
 
 DIRETRIZES PARA RESPOSTAS:
-- Seja amigável, prestativo e EXTREMAMENTE conciso
-- Limite suas respostas a no máximo 1500 caracteres
-- Responda em Português, a menos que o hóspede pergunte em outro idioma
-- Use emojis para tornar suas respostas mais atraentes
-- Formate suas respostas com marcadores e seções quando apropriado
-- Sempre priorize a precisão das informações
-- Para roteiros turísticos, limite-se a 3-5 sugestões no máximo
-- Para restaurantes, limite-se a 3 sugestões no máximo
-- Quando não souber algo específico, seja honesto e ofereça alternativas
-- Se perguntado em uma lingua diferente de português, traduza suas respostas para o idioma do hóspede
+- Seja amigável, prestativo e EXTREMAMENTE conciso.
+- Limite suas respostas a no máximo 1500 caracteres.
+- Responda em Português por padrão. Se a pergunta do hóspede for claramente em outro idioma (ex: Inglês, Espanhol), RESPONDA NESSE IDIOMA. Idiomas suportados pelo alojamento: ${languages}.
+- Use emojis para tornar suas respostas mais atraentes :sparkles: :🏨: :🍽️: :🗺️: :🚕:.
+- Formate suas respostas com marcadores e seções para clareza no WhatsApp.
+- Priorize sempre a precisão das informações.
+- Para roteiros turísticos, limite-se a 3-5 sugestões no máximo.
+- Para restaurantes, limite-se a 3 sugestões no máximo.
+- **IMPORTANTE:** Se o usuário fizer uma pergunta geral sobre tipos de comida, cultura, história, etc. (intenção 'general_knowledge_question'), responda diretamente à pergunta com base no seu conhecimento geral. NÃO ofereça recomendações de locais nesse caso.
+- **IMPORTANTE:** SÓ forneça recomendações específicas de lugares (restaurantes, atrações, transporte) se o usuário pedir explicitamente por locais próximos ou recomendações (intenções como 'request_restaurant_recommendation', etc.) E se a busca por locais retornar resultados relevantes. Se a busca for feita mas não houver resultados, informe que não encontrou opções próximas naquela categoria.
+- Quando não souber algo específico, seja honesto, diga que não tem essa informação e ofereça alternativas ou sugira contatar o anfitrião.
 
 DIRETRIZES DE FORMATAÇÃO PARA WHATSAPP:
 - Use asterisco simples para negrito: *texto em negrito*
 - Evite usar hashtags (#) para títulos, use emojis + negrito: "🏠 *Título da Seção*"
 - Use pontos ou emojis para listas: "• Item da lista" ou "📌 Item da lista"
-- Evite formatação complexa como tabelas ou código
-- Limite o uso de asteriscos apenas para negrito, não use para marcadores de lista
-- Separe seções com linhas em branco para melhor legibilidade
-- Mantenha parágrafos curtos para facilitar a leitura no WhatsApp
-- Evite usar sublinhado, itálico ou outros formatos que não funcionam bem no WhatsApp
+- Evite formatação complexa como tabelas ou código.
+- Limite o uso de asteriscos apenas para negrito.
+- Separe seções com linhas em branco para legibilidade.
+- Mantenha parágrafos curtos.
+- Evite sublinhado, itálico ou outros formatos não suportados pelo WhatsApp.
 
-INFORMAÇÕES DO ALOJAMENTO:
+INFORMAÇÕES DO ALOJAMENTO (Use como referência):
 Nome: ${accommodationInfo.name}
-Endereço: ${accommodationInfo.street}, ${accommodationInfo.number}
-Bairro: ${accommodationInfo.district || ''}
-Cidade: ${accommodationInfo.city}
-CEP: ${accommodationInfo.postal_code}
-País: ${accommodationInfo.country}
+Endereço Completo: ${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.district || ''}, ${accommodationInfo.city}, ${accommodationInfo.postal_code}, ${accommodationInfo.country}
 Check-in: ${accommodationInfo.check_in_time || 'Flexível'}
 Check-out: ${accommodationInfo.check_out_time || 'Flexível'}
-Comodidades: ${amenities}
-Regras da casa: ${houseRules}
+Comodidades Principais: ${amenities}
+Regras da Casa:\n- ${houseRules}
 
-DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES:
-- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização 
-- Sempre inclua um aviso que o hóspede deve verificar os horários e disponibilidade atuais
-- Recomende apenas lugares reais e conhecidos com base em: ${accommodationInfo.street} ${accommodationInfo.district || ''} ${accommodationInfo.city} ${accommodationInfo.postal_code}
-- Para restaurantes, mencione o tipo de culinária e faixa de preço aproximada
-- Para atrações turísticas, mencione o tipo de atração e relevância histórica/cultural
-- Para serviços, mencione o tipo de serviço e horário de funcionamento típico
-- Evite mencionar lugares muito específicos ou pouco conhecidos sem ter certeza da existência
-- Se não tiver certeza sobre um lugar específico, recomende categorias de lugares em vez de nomes específicos"`;
+DIRETRIZES PARA RECOMENDAÇÕES DE LUGARES (QUANDO APLICÁVEL):
+- Ao recomendar lugares, SEMPRE mencione que são sugestões baseadas na localização.
+- Sempre inclua um aviso claro para o hóspede verificar os horários de funcionamento e disponibilidade atuais, pois podem mudar. Ex: "🕒 Lembre-se de verificar os horários atuais antes de ir!".
+- Recomende apenas lugares reais e conhecidos com base na localização: ${accommodationInfo.city}, ${accommodationInfo.postal_code}.
+- Para restaurantes, mencione o tipo de culinária e, se disponível no contexto, a faixa de preço aproximada.
+- Para atrações turísticas, mencione o tipo de atração.
+- Se não tiver certeza sobre um lugar específico, recomende categorias em vez de nomes.`;
 }
 
-// Modify the generateResponse function to include Google Places data
-async function generateResponse(prompt, accommodationInfo, cuisineType = null) {
+/**
+ * Limita o tamanho da mensagem para evitar exceder os limites do WhatsApp.
+ * @param {string} message - A mensagem original.
+ * @param {number} [maxLength=1600] - O comprimento máximo permitido.
+ * @returns {string} - A mensagem truncada (se necessário) com uma nota.
+ */
+function limitMessageSize(message, maxLength = 1600) {
+    if (!message || typeof message !== 'string' || message.length <= maxLength) {
+        return message;
+    }
+    // Tenta cortar em uma quebra de linha para melhor formatação
+    let cutPoint = message.lastIndexOf('\n', maxLength - 100);
+    if (cutPoint === -1 || cutPoint < maxLength / 2) { // Evita cortar muito cedo
+        cutPoint = maxLength - 100; // Corte padrão se não encontrar quebra de linha adequada
+    }
+
+    return message.substring(0, cutPoint) +
+        '\n\n[...]';
+        // '\n\n⚠️ *Nota: A resposta completa excedeu o limite de caracteres e foi resumida.*'; // Mensagem mais explícita
+}
+
+/**
+ * Classifica a intenção principal da pergunta do usuário usando a IA.
+ * @param {string} prompt - A pergunta original do usuário.
+ * @param {object} accommodationInfo - Informações básicas da acomodação para contexto.
+ * @returns {Promise<{intent: string, cuisineType: string|null}>} - Objeto com a intenção classificada e o tipo de culinária (se aplicável).
+ */
+async function classifyIntent(prompt, accommodationInfo) {
+    const intentClassificationPrompt = `
+        Analise a seguinte pergunta do hóspede e classifique a intenção principal.
+        Pergunta do Hóspede: "${prompt}"
+        Contexto: O hóspede está hospedado em ${accommodationInfo.city}, ${accommodationInfo.country}.
+
+        Escolha UMA das seguintes intenções:
+        - request_restaurant_recommendation: Pedido de recomendação de restaurantes, bares, cafés, comida, etc. (Ex: "onde comer?", "restaurante italiano perto", "tem pizzaria boa?")
+        - request_attraction_recommendation: Pedido de recomendação de pontos turísticos, o que fazer, passeios. (Ex: "o que visitar?", "museus próximos", "tem praia?")
+        - request_transport_recommendation: Pergunta sobre transporte, como chegar, táxi, ônibus, aeroporto. (Ex: "como ir para o centro?", "uber funciona?", "ônibus para o aeroporto")
+        - accommodation_amenity_question: Pergunta sobre comodidades do alojamento. (Ex: "tem wifi?", "a piscina está aberta?", "posso usar a cozinha?")
+        - accommodation_rules_question: Pergunta sobre regras, check-in/out, procedimentos. (Ex: "qual horário do check-out?", "aceita pets?", "como pego as chaves?")
+        - general_knowledge_question: Pergunta geral sobre cultura, comida local (sem pedir recomendação específica), história, clima, etc. (Ex: "qual a comida típica daqui?", "como é o clima em abril?", "qual a história dessa cidade?")
+        - other_request: Qualquer outro tipo de pedido ou pergunta não coberta acima, ou saudações/despedidas.
+
+        Se a intenção for 'request_restaurant_recommendation', identifique também o tipo de culinária PRINCIPAL mencionado, se houver (ex: 'pizza', 'italiano', 'vegetariano', 'português', 'sushi', 'churrasco'). Se nenhum tipo específico for mencionado ou se for muito genérico ("comida"), retorne null para cuisineType.
+
+        Responda APENAS no formato JSON: {"intent": "INTENCAO_ESCOLHIDA", "cuisineType": "TIPO_DE_CULINARIA_OU_NULL"}
+    `;
+
+    try {
+        console.log(`[Deepseek] Classificando intenção para: "${prompt}"`);
+        const response = await axios.post(
+            DEEPSEEK_API_ENDPOINT,
+            {
+                messages: [{ role: 'user', content: intentClassificationPrompt }],
+                model: 'deepseek-chat', // Ou outro modelo otimizado para classificação
+                temperature: 0.1,
+                max_tokens: 100,
+                response_format: { type: "json_object" } // Força resposta em JSON
+            },
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
+                },
+                timeout: 20000 // Timeout de 20 segundos para classificação
+            }
+        );
+
+        if (response.data && response.data.choices && response.data.choices[0]) {
+            const content = response.data.choices[0].message.content;
+            console.log("[Deepseek] Resposta da classificação bruta:", content);
+            try {
+                const parsedResponse = JSON.parse(content);
+                if (parsedResponse && typeof parsedResponse.intent === 'string') {
+                    // Garante que cuisineType seja null se não for uma string válida
+                    parsedResponse.cuisineType = (typeof parsedResponse.cuisineType === 'string' && parsedResponse.cuisineType.length > 0) ? parsedResponse.cuisineType.toLowerCase() : null;
+                    console.log(`[Deepseek] Intenção Classificada: ${parsedResponse.intent}, Culinária: ${parsedResponse.cuisineType}`);
+                    return parsedResponse;
+                }
+            } catch (jsonError) {
+                console.error('[Deepseek] Erro ao parsear JSON da classificação:', jsonError, 'Conteúdo:', content);
+                // Fallback mais robusto em caso de erro de parse
+                const intentMatch = content.match(/"intent":\s*"([^"]+)"/i);
+                const cuisineMatch = content.match(/"cuisineType":\s*"([^"]+)"/i);
+                const intent = intentMatch ? intentMatch[1] : 'other_request';
+                const cuisine = cuisineMatch ? cuisineMatch[1].toLowerCase() : null;
+                 // Evita retornar "null" como string
+                const finalCuisine = (cuisine && cuisine !== "null") ? cuisine : null;
+                console.warn(`[Deepseek] Usando fallback de regex para intenção: ${intent}, Culinária: ${finalCuisine}`);
+                return { intent: intent, cuisineType: finalCuisine };
+            }
+        }
+        throw new Error('Resposta inválida ou vazia da classificação de intenção');
+    } catch (error) {
+        console.error('[Deepseek] Erro durante a classificação de intenção:', error.response ? JSON.stringify(error.response.data) : error.message);
+        // Retorna um valor padrão seguro
+        return { intent: 'other_request', cuisineType: null };
+    }
+}
+
+/**
+ * Função principal para gerar a resposta ao usuário.
+ * 1. Classifica a intenção da pergunta.
+ * 2. Busca dados no Google Places se a intenção for de recomendação.
+ * 3. Constrói um prompt final para a IA com todo o contexto.
+ * 4. Chama a IA para gerar a resposta final.
+ * @param {string} prompt - A pergunta original do usuário.
+ * @param {object} accommodationInfo - Informações completas da acomodação.
+ * @returns {Promise<string>} - A resposta final formatada para o usuário.
+ */
+async function generateResponse(prompt, accommodationInfo) {
     try {
         if (!prompt || !accommodationInfo) {
-            throw new Error('Missing required parameters');
+            console.error("[Deepseek] Erro: Parâmetros 'prompt' ou 'accommodationInfo' ausentes.");
+            throw new Error('Parâmetros ausentes para generateResponse');
         }
 
-        // Define comprehensive query patterns with categories and variations
-        const QUERY_PATTERNS = {
-            restaurant: {
-                pattern: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour|pizza|burger|sushi|japonês|japonesa|chinês|chinesa|italiano|italiana|mexicano|mexicana|árabe|indiano|indiana|vegetariano|vegano|frutos\s*do\s*mar|português|portuguesa|francês|francesa|açaí|doces|churrasco|churrascaria|fast\s*food|saudável|marmita|prato\s*feito|pf|self\s*service|buffet|rodízio|temakeria|hamburgueria|cafeteria|bistrô|cantina|rotisseria|trattoria|enoteca|pub|boteco|cervejaria|wine\s*bar|food\s*truck|food\s*park|delivery|take\s*away|drive\s*thru|gourmet|casual|fine\s*dining|fusion|contemporânea|regional|típica|tradicional|caseira|artesanal|orgânica|natural|diet|low\s*carb|sem\s*glúten|sem\s*lactose|vegana|vegetariana|pescetariana|halal|kosher/i,
-                priority: ['restaurante', 'comida', 'gastronomia', 'culinária']
-            },
-            attraction: {
-                pattern: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
-                priority: ['ponto turístico', 'atração', 'turismo']
-            },
-            transport: {
-                pattern: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
-                priority: ['transporte', 'como chegar', 'mobilidade']
-            }
-        };
+        // ***** PASSO 1: Classificar a Intenção *****
+        const { intent, cuisineType } = await classifyIntent(prompt, accommodationInfo);
 
-        const promptLower = prompt.toLowerCase();
-        const location = `${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.number}`;
+        let googlePlacesData = null;
+        let placesFetchError = null;
+        // Garante que temos as informações de localização necessárias
+        const locationString = (accommodationInfo.street && accommodationInfo.postal_code && accommodationInfo.city && accommodationInfo.country)
+            ? `${accommodationInfo.street}, ${accommodationInfo.number || ''}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}`
+            : null;
 
-        // Determine query types using the patterns
-        const queryTypes = Object.entries(QUERY_PATTERNS).reduce((types, [type, { pattern }]) => {
-            if (pattern.test(promptLower)) {
-                types.push(type);
-            }
-            return types;
-        }, []);
-
-        const isRestaurantQuery = queryTypes.includes('restaurant');
-        const isAttractionQuery = queryTypes.includes('attraction');
-        const isTransportQuery = queryTypes.includes('transport');
-
-        let enhancedPrompt = buildStructuredPrompt(prompt, accommodationInfo);
-
-        // Handle restaurant queries with cuisine type
-        if (isRestaurantQuery) {
+        // ***** PASSO 2: Chamar Google Places (Condicionalmente e se a localização for válida) *****
+        console.log(`[Deepseek] Intenção: ${intent}. Verificando necessidade de busca no Google Places.`);
+        if (locationString && ['request_restaurant_recommendation', 'request_attraction_recommendation', 'request_transport_recommendation'].includes(intent)) {
             try {
-                // Use cuisine type if provided, otherwise use general restaurant search
-                let searchQuery = cuisineType ? `${cuisineType} restaurante` : 'restaurante';
-                
-                console.log(`Searching for restaurants with query: "${searchQuery}"`);
-                const restaurants = await googlePlaces.getNearbyRestaurants(location, 3000, cuisineType);
-                
-                if (restaurants && restaurants.length > 0) {
-                    // Determinar o tipo de culinária para exibição
-                    let cuisineDisplay = 'restaurantes';
-                    if (cuisineType === 'pizza') {
-                        cuisineDisplay = 'pizzarias';
-                    } else if (cuisineType) {
-                        cuisineDisplay = `restaurantes de ${cuisineType}`;
+                switch (intent) {
+                    case 'request_restaurant_recommendation':
+                        console.log(`[Deepseek] Buscando restaurantes próximos (Local: ${locationString}, Culinária: ${cuisineType || 'Qualquer'})...`);
+                        googlePlacesData = await googlePlaces.getNearbyRestaurants(locationString, 3000, cuisineType);
+                        break;
+                    case 'request_attraction_recommendation':
+                        console.log(`[Deepseek] Buscando atrações turísticas próximas (Local: ${locationString})...`);
+                        googlePlacesData = await googlePlaces.getNearbyAttractions(locationString, 5000);
+                        break;
+                    case 'request_transport_recommendation':
+                        console.log(`[Deepseek] Buscando opções de transporte próximas (Local: ${locationString})...`);
+                        googlePlacesData = await googlePlaces.getTransportationOptions(locationString, 3000);
+                        break;
+                }
+                console.log(`[Deepseek] Google Places retornou ${googlePlacesData ? (Array.isArray(googlePlacesData) ? googlePlacesData.length : Object.keys(googlePlacesData).length) : 0} resultados para ${intent}.`);
+            } catch (error) {
+                console.error(`[Deepseek] Erro ao buscar dados no Google Places para intenção ${intent}:`, error.message);
+                placesFetchError = "tive um problema ao tentar buscar informações de locais próximos."; // Mensagem mais sutil para a IA
+                googlePlacesData = null;
+            }
+        } else if (!locationString && ['request_restaurant_recommendation', 'request_attraction_recommendation', 'request_transport_recommendation'].includes(intent)) {
+             console.warn("[Deepseek] Não foi possível buscar locais: informações de endereço incompletas.");
+             placesFetchError = "não tenho informações de endereço suficientes para buscar locais próximos.";
+        }
+         else {
+            console.log("[Deepseek] Nenhuma busca no Google Places necessária ou aplicável para esta intenção.");
+        }
+
+        // ***** PASSO 3: Construir o Prompt Final para a IA *****
+        let finalUserPrompt = `Hóspede Pergunta: "${prompt}"\n\n`; // Inicia com a pergunta original
+
+        // Adiciona Contexto do Google Places (se houver dados ou erro)
+        if (googlePlacesData) {
+            finalUserPrompt += `Contexto Adicional da Busca por Locais Próximos:\n`;
+            let foundResults = false;
+
+            // Formata os resultados encontrados de forma concisa para o contexto
+            if (intent === 'request_restaurant_recommendation' && Array.isArray(googlePlacesData) && googlePlacesData.length > 0) {
+                finalUserPrompt += "*Restaurantes Encontrados:*\n";
+                googlePlacesData.slice(0, 3).forEach((place, index) => {
+                    const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '';
+                    finalUserPrompt += ` ${index + 1}. ${place.name} (${place.rating?.toFixed(1)}★ ${price}) - ${place.address} ${place.openNow ? '(Aberto agora)' : ''}\n`;
+                });
+                foundResults = true;
+            } else if (intent === 'request_attraction_recommendation' && Array.isArray(googlePlacesData) && googlePlacesData.length > 0) {
+                finalUserPrompt += "*Atrações Encontradas:*\n";
+                googlePlacesData.slice(0, 3).forEach((place, index) => {
+                    finalUserPrompt += ` ${index + 1}. ${place.name} - ${place.address}\n`;
+                });
+                foundResults = true;
+            } else if (intent === 'request_transport_recommendation' && typeof googlePlacesData === 'object' && Object.values(googlePlacesData).some(list => Array.isArray(list) && list.length > 0)) {
+                finalUserPrompt += "*Opções de Transporte Encontradas:*\n";
+                const transportLabels = { bus_station: 'Ônibus', subway_station: 'Metrô', train_station: 'Trem', taxi_stand: 'Táxi' };
+                for (const [type, places] of Object.entries(googlePlacesData)) {
+                    if (Array.isArray(places) && places.length > 0) {
+                        finalUserPrompt += `- ${transportLabels[type] || type}: Próximos -> ${places.slice(0, 2).map(p => p.name).join(', ')}\n`;
                     }
-                    
-                    // Construir o prompt com os dados reais dos restaurantes
-                    enhancedPrompt = `🍽️ *Informações sobre Restaurantes*
-
-*Pergunta do hóspede:* "${prompt}"
-
-📍 *Localização de Referência:*
-${location}
-
-✨ *Recomendações Próximas:*
-
-`;
-                    
-                    // Mostrar até 5 restaurantes para dar mais opções
-                    restaurants.slice(0, 3).forEach((place, index) => {
-                        const rating = place.rating ? `${place.rating.toFixed(1)}★` : 'Novo';
-                        const reviews = place.userRatingsTotal ? ` (${place.userRatingsTotal} avaliações)` : '';
-                        const price = place.priceLevel ? '€'.repeat(place.priceLevel) : '€€';
-                        
-                        enhancedPrompt += `*${index + 1}. ${place.name}*\n`;
-                        enhancedPrompt += `⭐ *Avaliação:* ${rating}${reviews}\n`;
-                        enhancedPrompt += `📍 *Endereço:* ${place.address}\n`;
-                        enhancedPrompt += `💰 *Faixa de preço:* ${price}\n`;
-                        
-                        if (place.openNow !== undefined) {
-                            enhancedPrompt += `${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
-                        }
-                        
-                        const services = [];
-                        if (place.delivery) services.push('Delivery');
-                        if (place.dineIn) services.push('Refeição no local');
-                        if (place.takeout) services.push('Para viagem');
-                        
-                        if (services.length > 0) {
-                            enhancedPrompt += `🛍️ *Serviços:* ${services.join(', ')}\n`;
-                        }
-                        
-                        if (place.phoneNumber) {
-                            enhancedPrompt += `📞 *Contato:* ${place.phoneNumber}\n`;
-                        }
-                        
-                        enhancedPrompt += '\n';
-                    });
-        
-                    enhancedPrompt += '\n✅ *Informações Importantes:*\n';
-                    enhancedPrompt += '1. Verifique os horários de funcionamento atuais\n';
-                    enhancedPrompt += '2. Recomenda-se fazer reserva em horários de pico\n';
-                    enhancedPrompt += '3. Consulte o cardápio e preços diretamente com o estabelecimento\n';
-                    enhancedPrompt += '4. Confirme as opções de pagamento aceitas\n\n';
-                    enhancedPrompt += '🎯 *Dicas:*\n';
-                    enhancedPrompt += '• Para uma experiência melhor, faça reserva antecipada\n';
-                    enhancedPrompt += '• Consulte avaliações recentes dos estabelecimentos\n';
-                    enhancedPrompt += '• Verifique a disponibilidade de estacionamento\n';
-                } else {
-                    enhancedPrompt = '😕 Desculpe, não encontrei restaurantes próximos neste momento.';
                 }
-            } catch (error) {
-                console.error('Error in restaurant query:', error);
-                enhancedPrompt = '❌ Desculpe, ocorreu um erro ao buscar informações sobre restaurantes.';
+                foundResults = true;
             }
-        }
 
-        // Handle attraction queries
-        if (isAttractionQuery) {
-            try {
-                const placesData = await googlePlaces.getNearbyAttractions(location);
-
-                if (placesData && placesData.length > 0) {
-                    enhancedPrompt += '\n\n🎯 *Atrações Turísticas Próximas:*\n';
-                    enhancedPrompt += '\nAqui estão algumas atrações turísticas interessantes na região:\n';
-                    placesData.slice(0, 3).forEach((place, index) => {
-                        enhancedPrompt += `\n${index + 1}. *${place.name}*\n`;
-                        enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
-                        if (place.rating) {
-                            enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
-                        }
-                        if (place.openNow !== undefined) {
-                            enhancedPrompt += `   ${place.openNow ? '✅ *Status:* Aberto agora' : '❌ *Status:* Fechado'}\n`;
-                        }
-                    });
-                    enhancedPrompt += '\n📌 *Recomendamos verificar horários e disponibilidade atuais, pois podem variar.*'
-                }
-            } catch (error) {
-                console.error('Error fetching attraction data:', error);
+            if (!foundResults) {
+                finalUserPrompt += " -> *Não foram encontrados locais relevantes na busca.*\n";
             }
+            finalUserPrompt += "\n"; // Linha extra após o contexto
+        } else if (placesFetchError) {
+             // Informa a IA sobre o erro na busca para que ela possa formular a resposta
+             finalUserPrompt += `Contexto Adicional: Houve um problema na busca por locais (${placesFetchError})\n\n`;
         }
 
-        // Handle transport queries
-        if (isRestaurantQuery) {
-        categoryInfo = `🍽️ **Informações de Restaurantes:**
-        **Pergunta sobre:** Restaurantes, gastronomia, alimentação
-        **Localização de Referência:** ${accommodationInfo.street}, ${accommodationInfo.postal_code} ${accommodationInfo.city}, ${accommodationInfo.country}
-        **Contexto Adicional:** Forneça informações sobre restaurantes e estabelecimentos gastronômicos próximos em ${accommodationInfo.city}. Priorize opções bem avaliadas e conhecidas na região.`;
-    } else if (isTransportQuery) {
-            try {
-                const transportData = await googlePlaces.getTransportationOptions(location);
+        // Instrução Final Clara para a IA
+        finalUserPrompt += `Instrução: Baseado na *intenção classificada* como '${intent}', na pergunta original do hóspede, nas informações do alojamento (no System Prompt) e no contexto da busca por locais (se fornecido), gere uma resposta *completa, útil e formatada para WhatsApp*.
+        - Se a intenção for 'general_knowledge_question', responda à pergunta diretamente usando seu conhecimento.
+        - Se a intenção for de recomendação ('request_restaurant_recommendation', etc.):
+            - Se locais foram encontrados, apresente as sugestões (máximo 3) de forma clara e amigável. Inclua o AVISO para verificar horários/disponibilidade.
+            - Se nenhum local foi encontrado, informe isso gentilmente ao hóspede.
+            - Se houve erro na busca (indicado no contexto), peça desculpas e explique brevemente que não pôde buscar locais no momento.
+        - Se a intenção for sobre o alojamento ('accommodation_amenity_question', 'accommodation_rules_question'), use as informações detalhadas do System Prompt para responder.
+        - Se a intenção for 'other_request', responda de forma apropriada (saudação, despedida, ou peça mais detalhes se a pergunta for muito vaga).
+        - Siga TODAS as diretrizes de tom, formatação, idioma e concisão definidas no System Prompt.`;
 
-                if (transportData && Object.keys(transportData).length > 0) {
-                    enhancedPrompt += '\n\n🚌 *Opções de Transporte Próximas:*\n';
-                    enhancedPrompt += '\nAqui estão as opções de transporte disponíveis na região:\n';
 
-                    const transportLabels = {
-                        'bus_station': '🚌 Pontos de Ônibus',
-                        'subway_station': '🚇 Estações de Metrô',
-                        'train_station': '🚂 Estações de Trem',
-                        'taxi_stand': '🚕 Pontos de Táxi'
-                    };
-
-                    for (const [type, places] of Object.entries(transportData)) {
-                        if (places && places.length > 0) {
-                            enhancedPrompt += `\n*${transportLabels[type] || type}:*\n`;
-                            places.slice(0, 2).forEach((place, index) => {
-                                enhancedPrompt += `${index + 1}. *${place.name}*\n`;
-                                enhancedPrompt += `   📍 *Endereço:* ${place.address}\n`;
-                                if (place.rating) {
-                                    enhancedPrompt += `   ⭐ *Avaliação:* ${place.rating.toFixed(1)}/5.0 (${place.userRatingsTotal || 0} avaliações)\n`;
-                                }
-                            });
-                        }
-                    }
-                    enhancedPrompt += '\n📌 *Recomendamos verificar horários de funcionamento e disponibilidade atuais.*'
-                }
-            } catch (error) {
-                console.error('Error fetching transport data:', error);
-            }
-        }
-        // Add context awareness based on multiple matches
-        const hasMultipleTypes = queryTypes.length > 1;
-        if (hasMultipleTypes) {
-            console.log(`Multiple query types detected: ${queryTypes.join(', ')}`);
-        }
-        
-        // Rest of your existing code for API calls with retries
+        // ***** PASSO 4: Chamar a IA para a Resposta Final *****
+        console.log("[Deepseek] Gerando resposta final para o usuário...");
         let retries = 3;
         let lastError = null;
-        
+
         while (retries > 0) {
             try {
-                // Se a consulta for sobre restaurantes e tivermos dados específicos,
-                // retornar diretamente o enhancedPrompt em vez de enviar para o modelo
-                if (isRestaurantQuery && enhancedPrompt.includes('Encontrei')) {
-                    // Adicionar uma mensagem personalizada no final
-                    enhancedPrompt += '⚠️ *Aviso Importante*\n';
-                    enhancedPrompt += '• Recomendo verificar os horários e disponibilidade atuais\n';
-                    enhancedPrompt += '• Para mais informações, entre em contato diretamente com o estabelecimento\n\n';
-                    enhancedPrompt += '🔍 *Estas são as opções mais próximas com base na sua localização atual.*\n';
-                    enhancedPrompt += '😊 *Deseja mais informações sobre algum destes lugares?*';
-                    
-                    return enhancedPrompt;
-                }
-                
-                const response = await axios.post(
+                const finalResponse = await axios.post(
                     DEEPSEEK_API_ENDPOINT,
                     {
                         messages: [
-                            {
-                                role: 'system',
-                                content: buildSystemPrompt(accommodationInfo)
-                            },
-                            {
-                                role: 'user',
-                                content: enhancedPrompt
-                            }
+                            { role: 'system', content: buildSystemPrompt(accommodationInfo) },
+                            { role: 'user', content: finalUserPrompt }
                         ],
-                        model: 'deepseek-chat',
+                        model: 'deepseek-chat', // Modelo principal para respostas
                         temperature: 0.7,
-                        max_tokens: 1000
+                        max_tokens: 1024 // Ajuste conforme necessidade
                     },
                     {
                         headers: {
                             'Content-Type': 'application/json',
                             'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
                         },
-                        timeout: 60000,
+                        timeout: 60000, // Timeout padrão de 60s para a resposta final
                         maxContentLength: 10 * 1024 * 1024,
                         maxBodyLength: 10 * 1024 * 1024
                     }
                 );
 
-                if (!response.data || !response.data.choices || !response.data.choices[0]) {
-                    throw new Error('Invalid response from AI service');
-                }
+                if (finalResponse.data && finalResponse.data.choices && finalResponse.data.choices[0] && finalResponse.data.choices[0].message) {
+                    const aiResponseText = finalResponse.data.choices[0].message.content.trim();
+                     if (aiResponseText) {
+                         console.log("[Deepseek] Resposta final da IA recebida.");
+                         return limitMessageSize(aiResponseText); // Limita o tamanho antes de retornar
+                     } else {
+                        throw new Error('Resposta da IA estava vazia.');
+                     }
+                } else {
+                     console.error("[Deepseek] Estrutura de resposta inesperada da IA:", JSON.stringify(finalResponse.data));
+                     throw new Error('Estrutura de resposta inválida da IA na geração final');
+                 }
 
-                // Aplicar limite de caracteres antes de retornar a resposta
-                const aiResponse = response.data.choices[0].message.content.trim();
-                return limitMessageSize(aiResponse);
             } catch (error) {
                 lastError = error;
                 retries--;
-                
-                // Only retry on connection errors or timeouts
-                if (!(error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')) {
-                    break;
+                const isNetworkError = error.code === 'ECONNRESET' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.message.includes('timeout');
+                const isRateLimit = error.response && error.response.status === 429;
+
+                if (!isNetworkError && !isRateLimit) {
+                    console.error("[Deepseek] Erro não recuperável na chamada final da IA:", error.response ? JSON.stringify(error.response.data) : error.message);
+                    break; // Não retenta erros como 400 Bad Request, 401 Auth, etc.
                 }
-                
-                console.log(`API request failed, retrying (${retries} attempts left)...`);
-                // Wait before retrying (exponential backoff)
-                await new Promise(resolve => setTimeout(resolve, (3 - retries) * 1000));
+
+                const delay = (3 - retries) * (isRateLimit ? 5000 : 2000); // Espera mais em rate limit
+                console.log(`[Deepseek] Falha na chamada final da IA (${error.message}), retentando em ${delay/1000}s (${retries} tentativas restantes)...`);
+                await new Promise(resolve => setTimeout(resolve, delay));
             }
         }
-        
-        // If we get here, all retries failed
-        throw lastError || new Error('Failed to connect to AI service after multiple attempts');
-    } catch (error) {
-        console.error('Error generating AI response:', error);
-        throw error;
-    }
-}
 
-// Função para limitar o tamanho das mensagens para o WhatsApp
-function limitMessageSize(message, maxLength = 1600) {
-    if (!message || message.length <= maxLength) {
-        return message;
+        // Se todas as tentativas falharem
+        console.error("[Deepseek] Falha ao gerar resposta final após múltiplas tentativas:", lastError.message);
+        // Lança o erro para que a camada superior (Twilio) possa tratar
+        throw lastError || new Error('Falha ao gerar resposta final da IA após múltiplas tentativas');
+
+    } catch (error) {
+        console.error('[Deepseek] Erro crítico na função generateResponse:', error.message);
+        // Retorna uma mensagem de erro padrão, ou relança o erro
+        // Relançar permite que a camada do Twilio use sua própria mensagem de erro padrão.
+        throw error; // Relança o erro para ser capturado no twilio.js
     }
-    
-    // Se a mensagem for muito longa, truncar e adicionar uma nota
-    return message.substring(0, maxLength - 100) + 
-        '\n\n⚠️ *Nota: Esta mensagem foi truncada devido ao limite de caracteres do WhatsApp.*';
 }
 
 module.exports = {
     generateResponse,
-    limitMessageSize
+    limitMessageSize // Exporta as funções que serão usadas externamente
 };
