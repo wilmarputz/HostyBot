@@ -1,6 +1,6 @@
 const twilio = require('twilio');
 const { getAccommodationInfo } = require('./supabase');
-const { generateResponse, limitMessageSize } = require('./deepseek');
+const { generateResponse } = require('./deepseek');
 
 /**
  * TwilioWhatsAppBot - Class responsible for handling WhatsApp messaging through Twilio
@@ -40,9 +40,9 @@ class TwilioWhatsAppBot {
      */
     async sendMessage(to, message) {
         try {
-            const MAX_MESSAGE_LENGTH = 1600; // Limite máximo do WhatsApp
-            
-            // Se a mensagem for menor que o limite, enviar normalmente
+            const MAX_MESSAGE_LENGTH = 1600;
+            if (!message) return; // Don't send empty messages
+
             if (message.length <= MAX_MESSAGE_LENGTH) {
                 await this.client.messages.create({
                     body: message,
@@ -105,32 +105,55 @@ class TwilioWhatsAppBot {
     async handleIncomingMessage(body) {
         const from = body.From.replace('whatsapp:', '');
         const message = body.Body;
+        let languageForStatus = 'pt'; // Default language for status messages
 
         try {
             let session = this.sessions.get(from);
-            
-            // Check if message is a code
+
             const codeMatch = message.match(/^#(\w+)$/);
             if (codeMatch) {
-                const code = codeMatch[1];
-                await this.handleStartCommand(from, code);
+                await this.handleStartCommand(from, codeMatch[1]);
                 return;
             }
 
-            // If no session and no code, ask for code
             if (!session) {
-                await this.sendMessage(from, 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO');
+                await this.sendMessage(from, getStatusMessage('noSession', languageForStatus));
                 return;
             }
 
-            // Update session activity
             session.lastActivity = Date.now();
             this.sessions.set(from, session);
 
-            await this.handleTextMessage(from, message);
+            await this.handleTextMessage(from, message, session);
+
         } catch (error) {
-            console.error('Error handling message:', error);
-            await this.sendMessage(from, '🔧 Estamos com uma instabilidade técnica. Por favor, tente novamente em alguns minutos!');
+            console.error(`[TwilioBot] Error handling incoming message from ${from}:`, error);
+            const langMatch = error.message.match(/Lang:\s*(\w{2})/);
+            languageForStatus = langMatch ? langMatch[1] : 'pt';
+            await this.sendMessage(from, getStatusMessage('fatalError', languageForStatus));
+        }
+    }
+
+    async handleTextMessage(from, text, session) {
+        let language = 'pt'; // Default language
+        try {
+            if (!session?.accommodationInfo) {
+                console.error(`[TwilioBot] Attempt to process message without valid session for ${from}`);
+                await this.sendMessage(from, getStatusMessage('noSession', language));
+                return;
+            }
+
+            await this.sendMessage(from, getStatusMessage('processing', language));
+
+            const result = await generateResponse(text, session.accommodationInfo);
+            language = result.detectedLanguage || 'pt';
+            await this.sendMessage(from, result.responseMessage);
+
+        } catch (error) {
+            console.error(`[TwilioBot] Error in handleTextMessage for ${from}:`, error);
+            const langMatch = error.message.match(/Lang:\s*(\w{2})/);
+            language = langMatch ? langMatch[1] : 'pt';
+            await this.sendMessage(from, getStatusMessage('error', language));
         }
     }
 
@@ -360,20 +383,27 @@ function getStatusMessage(type, language) {
             es: '⏳ Procesando su solicitud...'
         },
         error: {
-            pt: '🔧 Não consegui processar sua mensagem no momento. Por favor, tente novamente.',
-            en: '🔧 I couldn\'t process your message at the moment. Please try again.',
-            es: '🔧 No pude procesar tu mensaje en este momento. Por favor, inténtalo de nuevo.'
+            pt: '🔧 Desculpe, não consegui processar sua solicitação no momento. Tente novamente ou reformule sua pergunta.',
+            en: '🔧 Sorry, I couldn\'t process your request right now. Please try again or rephrase your question.',
+            es: '🔧 Lo siento, no pude procesar tu solicitud en este momento. Por favor, inténtalo de nuevo o reformula tu pregunta.'
+        },
+        fatalError: {
+            pt: '🔧 Ocorreu um erro inesperado. Nossa equipe já foi notificada. Por favor, tente novamente mais tarde.',
+            en: '🔧 An unexpected error occurred. Our team has been notified. Please try again later.',
+            es: '🔧 Ocurrió un error inesperado. Nuestro equipo ha sido notificado. Por favor, inténtalo de nuevo más tarde.'
         },
         noSession: {
-            pt: 'Por favor, inicie a conversa enviando #CÓDIGO_DO_ALOJAMENTO',
-            en: 'Please start the conversation by sending #ACCOMMODATION_CODE',
-            es: 'Por favor, inicia la conversación enviando #CÓDIGO_DE_ALOJAMIENTO'
+            pt: 'Olá! Para começar, por favor envie o código do seu alojamento precedido por # (ex: #MEUCODIGO).',
+            en: 'Hi! To get started, please send your accommodation code preceded by # (e.g., #MYCODE).',
+            es: '¡Hola! Para empezar, por favor envía el código de tu alojamiento precedido por # (ej: #MICODIGO).'
         },
-        unavailable: {
-            pt: '🔌 Nosso serviço de IA está temporariamente indisponível. Por favor, tente novamente em alguns instantes ou entre em contato com o anfitrião diretamente.',
-            en: '🔌 Our AI service is temporarily unavailable. Please try again in a few moments or contact the host directly.',
-            es: '🔌 Nuestro servicio de IA está temporalmente no disponible. Por favor, inténtalo de nuevo en unos momentos o contacta directamente con el anfitrión.'
+        codeNotFound: {
+            pt: '✨ Ops! Não encontrei esse código no sistema. Verifique se digitou corretamente e tente novamente!',
+            en: '✨ Oops! I couldn\'t find that code in the system. Please check if you typed it correctly and try again!',
+            es: '✨ ¡Vaya! No encontré ese código en el sistema. ¡Verifica si lo escribiste correctamente e inténtalo de nuevo!'
         }
     };
-    return messages[type][language];
+
+    const messageType = messages[type] || messages['error'];
+    return messageType[language] || messageType['pt'];
 }

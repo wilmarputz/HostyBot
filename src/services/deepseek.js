@@ -109,22 +109,15 @@ function limitMessageSize(message, maxLength = 1600) {
  */
 async function classifyIntent(prompt, accommodationInfo) {
     const intentClassificationPrompt = `
-        Analise a seguinte pergunta do hóspede e classifique a intenção principal.
+        Analise a seguinte pergunta do hóspede, classifique a intenção principal E identifique o idioma principal da pergunta.
         Pergunta do Hóspede: "${prompt}"
         Contexto: O hóspede está hospedado em ${accommodationInfo.city}, ${accommodationInfo.country}.
 
-        Escolha UMA das seguintes intenções:
-        - request_restaurant_recommendation: Pedido de recomendação de restaurantes, bares, cafés, comida, etc. (Ex: "onde comer?", "restaurante italiano perto", "tem pizzaria boa?")
-        - request_attraction_recommendation: Pedido de recomendação de pontos turísticos, o que fazer, passeios. (Ex: "o que visitar?", "museus próximos", "tem praia?")
-        - request_transport_recommendation: Pergunta sobre transporte, como chegar, táxi, ônibus, aeroporto. (Ex: "como ir para o centro?", "uber funciona?", "ônibus para o aeroporto")
-        - accommodation_amenity_question: Pergunta sobre comodidades do alojamento. (Ex: "tem wifi?", "a piscina está aberta?", "posso usar a cozinha?")
-        - accommodation_rules_question: Pergunta sobre regras, check-in/out, procedimentos. (Ex: "qual horário do check-out?", "aceita pets?", "como pego as chaves?")
-        - general_knowledge_question: Pergunta geral sobre cultura, comida local (sem pedir recomendação específica), história, clima, etc. (Ex: "qual a comida típica daqui?", "como é o clima em abril?", "qual a história dessa cidade?")
-        - other_request: Qualquer outro tipo de pedido ou pergunta não coberta acima, ou saudações/despedidas.
+        1. Escolha UMA das seguintes intenções: [request_restaurant_recommendation, request_attraction_recommendation, request_transport_recommendation, accommodation_amenity_question, accommodation_rules_question, general_knowledge_question, other_request]
+        2. Se a intenção for 'request_restaurant_recommendation', identifique o tipo de culinária PRINCIPAL mencionado (ex: 'pizza', 'italiano', etc.), senão use null.
+        3. Identifique o idioma da 'Pergunta do Hóspede' e retorne seu código ISO 639-1 (ex: 'pt', 'en', 'es', 'fr'). Se não tiver certeza, use 'pt'.
 
-        Se a intenção for 'request_restaurant_recommendation', identifique também o tipo de culinária PRINCIPAL mencionado, se houver (ex: 'pizza', 'italiano', 'vegetariano', 'português', 'sushi', 'churrasco'). Se nenhum tipo específico for mencionado ou se for muito genérico ("comida"), retorne null para cuisineType.
-
-        Responda APENAS no formato JSON: {"intent": "INTENCAO_ESCOLHIDA", "cuisineType": "TIPO_DE_CULINARIA_OU_NULL"}
+        Responda APENAS no formato JSON: {"intent": "INTENCAO_ESCOLHIDA", "cuisineType": "TIPO_DE_CULINARIA_OU_NULL", "language": "CODIGO_ISO_IDIOMA"}
     `;
 
     try {
@@ -149,26 +142,31 @@ async function classifyIntent(prompt, accommodationInfo) {
 
         if (response.data && response.data.choices && response.data.choices[0]) {
             const content = response.data.choices[0].message.content;
-            console.log("[Deepseek] Resposta da classificação bruta:", content);
             try {
                 const parsedResponse = JSON.parse(content);
-                if (parsedResponse && typeof parsedResponse.intent === 'string') {
-                    // Garante que cuisineType seja null se não for uma string válida
-                    parsedResponse.cuisineType = (typeof parsedResponse.cuisineType === 'string' && parsedResponse.cuisineType.length > 0) ? parsedResponse.cuisineType.toLowerCase() : null;
-                    console.log(`[Deepseek] Intenção Classificada: ${parsedResponse.intent}, Culinária: ${parsedResponse.cuisineType}`);
-                    return parsedResponse;
+                const intent = parsedResponse?.intent || 'other_request';
+                const cuisineType = (parsedResponse?.cuisineType && parsedResponse.cuisineType.toLowerCase() !== 'null') 
+                    ? parsedResponse.cuisineType.toLowerCase() 
+                    : null;
+                let language = parsedResponse?.language?.toLowerCase() || 'pt';
+
+                const supportedLangs = ['pt', 'en', 'es', 'fr'];
+                if (!supportedLangs.includes(language)) {
+                    language = 'pt';
                 }
+
+                return { intent, cuisineType, language };
             } catch (jsonError) {
-                console.error('[Deepseek] Erro ao parsear JSON da classificação:', jsonError, 'Conteúdo:', content);
-                // Fallback mais robusto em caso de erro de parse
+                // Fallback parsing
                 const intentMatch = content.match(/"intent":\s*"([^"]+)"/i);
                 const cuisineMatch = content.match(/"cuisineType":\s*"([^"]+)"/i);
-                const intent = intentMatch ? intentMatch[1] : 'other_request';
-                const cuisine = cuisineMatch ? cuisineMatch[1].toLowerCase() : null;
-                 // Evita retornar "null" como string
-                const finalCuisine = (cuisine && cuisine !== "null") ? cuisine : null;
-                console.warn(`[Deepseek] Usando fallback de regex para intenção: ${intent}, Culinária: ${finalCuisine}`);
-                return { intent: intent, cuisineType: finalCuisine };
+                const langMatch = content.match(/"language":\s*"([^"]+)"/i);
+
+                return {
+                    intent: intentMatch?.[1] || 'other_request',
+                    cuisineType: (cuisineMatch?.[1]?.toLowerCase() !== 'null') ? cuisineMatch?.[1]?.toLowerCase() : null,
+                    language: (langMatch?.[1]?.length === 2) ? langMatch[1].toLowerCase() : 'pt'
+                };
             }
         }
         throw new Error('Resposta inválida ou vazia da classificação de intenção');
