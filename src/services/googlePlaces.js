@@ -617,39 +617,40 @@ class GooglePlacesService {
     }
 
     async getTransportationOptions(location, radius = 3000) {
-        try {
-            const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
-            const results = {};
-            
-            for (const type of transportTypes) {
+        console.log(`\n[GooglePlaces] Iniciando getTransportationOptions... Local: "${location}", Raio: ${radius}`);
+       try {
+           const transportTypes = ['bus_station', 'subway_station', 'train_station', 'taxi_stand'];
+           const results = {};
+           for (const type of transportTypes) {
+                console.log(`[GooglePlaces] Buscando opções de transporte tipo: ${type}`);
+                // Chama searchNearbyPlaces, que já tem logs internos
                 const places = await this.searchNearbyPlaces(
-                    type.replace('_', ' '),
+                    type.replace('_', ' '), // ex: 'bus station'
                     location,
                     radius,
                     type
                 );
-                
-                results[type] = places.map(place => ({
-                    name: place.name,
-                    address: place.formatted_address || 'Endereço não disponível',
-                    location: place.geometry.location,
-                    placeId: place.place_id
-                }));
-            }
-            
-            return results;
-        } catch (error) {
-            console.error('Error getting transportation options:', error);
-            throw error;
-        }
-    }
 
-    cacheResults(key, data) {
-        this.cache.set(key, {
-            data,
-            timestamp: Date.now()
-        });
-    }
+                // Mapeamento CORRIGIDO com Optional Chaining (?.)
+                results[type] = places.map(place => ({
+                    name: place?.name || 'Nome indisponível', // Fallback para nome
+                    address: place?.address || 'Endereço indisponível', // Usa address mapeado por searchNearbyPlaces
+                    // Usa optional chaining para acessar location com segurança
+                    location: place?.location, // <<< MUDANÇA AQUI: Se place ou location for undefined, o resultado será undefined (sem erro)
+                    placeId: place?.placeId
+                })).filter(place => place.placeId); // Garante que só entrem resultados com placeId
+
+                console.log(`[GooglePlaces] Mapeado ${results[type].length} locais válidos para ${type}`);
+           }
+           return results;
+       } catch (error) {
+            console.error('[GooglePlaces] !!! Erro em getTransportationOptions:', error);
+            // Em vez de relançar, retorna um objeto vazio ou com erro para deepseek tratar
+            // return {}; // Retorna objeto vazio
+            // Ou relança para tratamento genérico de erro
+            throw error;
+       }
+   }
 }
 
 module.exports = new GooglePlacesService();
