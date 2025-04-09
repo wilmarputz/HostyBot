@@ -432,9 +432,24 @@ class GooglePlacesService {
     getCachedResults(key) {
         const cached = this.cache.get(key);
         if (cached && Date.now() - cached.timestamp < this.cacheDuration) {
+            console.log(`[Cache] HIT: ${key}`);
             return cached.data;
         }
         return null;
+    }
+
+    /**
+     * Armazena os resultados da busca no cache.
+     * @param {string} key - A chave do cache.
+     * @param {any} data - Os dados a serem armazenados.
+     */
+    cacheResults(key, data) {
+        if (!key || !data) return; // Não armazena se chave ou dados forem inválidos
+        console.log(`[Cache] SET: ${key} (Resultados: ${Array.isArray(data) ? data.length : 'N/A'})`);
+        this.cache.set(key, {
+            data,
+            timestamp: Date.now()
+        });
     }
 
     async getNearbyRestaurants(location, radius = 3000, cuisine = null) {
