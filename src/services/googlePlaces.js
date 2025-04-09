@@ -541,22 +541,32 @@ class GooglePlacesService {
     }
 
     async getNearbyAttractions(location, radius = 5000) {
+        console.log(`\n[GooglePlaces] Iniciando getNearbyAttractions... Local: "${location}", Raio: ${radius}`);
         try {
             const results = await this.searchNearbyPlaces('pontos turísticos', location, radius, 'tourist_attraction');
-            
-            return results.map(place => ({
-                name: place.name,
-                address: place.formatted_address || 'Endereço não disponível',
-                rating: place.rating || 0,
-                userRatingsTotal: place.user_ratings_total || 0,
-                types: place.types,
-                location: place.geometry.location,
-                placeId: place.place_id,
-                photos: place.photos?.map(photo => photo.photo_reference) || []
-            }));
+            console.log(`[GooglePlaces] searchNearbyPlaces retornou ${results.length} atrações candidatas.`);
+
+            // Mapeamento CORRIGIDO com Optional Chaining (?.) para segurança
+            const mappedResults = results.map(place => ({
+                name: place?.name || 'Nome indisponível',
+                address: place?.address || 'Endereço indisponível', // Usa address mapeado por searchNearbyPlaces
+                rating: place?.rating, // Será undefined se não existir
+                userRatingsTotal: place?.userRatingsTotal, // Será undefined se não existir
+                types: place?.types, // Será undefined se não existir
+                // Usa optional chaining para location
+                location: place?.location, // <<< MUDANÇA AQUI: Retorna undefined sem erro se place ou location for undefined
+                placeId: place?.placeId,
+                photos: place?.photos // Usa photos mapeado por searchNearbyPlaces
+            })).filter(place => place.placeId); // Garante que só entrem resultados com placeId
+
+            console.log(`[GooglePlaces] Mapeado ${mappedResults.length} atrações válidas para retornar.`);
+            return mappedResults;
+
         } catch (error) {
-            console.error('Error getting nearby attractions:', error);
-            throw error;
+             console.error('[GooglePlaces] !!! Erro em getNearbyAttractions:', error);
+             // Retorna array vazio em caso de erro para não quebrar o fluxo
+             return [];
+             // Ou relança se preferir: throw error;
         }
     }
 
