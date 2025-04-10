@@ -1,409 +1,314 @@
+/**
+ * services/twilio.js
+ * (VERSÃO CORRIGIDA E LIMPA - 10/Abr/2025)
+ *
+ * Gerencia a comunicação via WhatsApp usando Twilio.
+ * Lida com sessões de usuário, recebe mensagens, chama o serviço deepseek
+ * para processamento e envia respostas. Usa o idioma detectado por deepseek.
+ */
+
 const twilio = require('twilio');
+// Verifica se as funções estão sendo importadas corretamente do supabase.js
 const { getAccommodationInfo } = require('./supabase');
+// generateResponse agora retorna um objeto { responseMessage, detectedLanguage }
 const { generateResponse } = require('./deepseek');
 
-/**
- * TwilioWhatsAppBot - Class responsible for handling WhatsApp messaging through Twilio
- * Manages user sessions, message handling, and responses for the accommodation booking system
- */
 class TwilioWhatsAppBot {
     constructor() {
-        // Initialize Twilio client with credentials from environment variables
-        this.client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-        this.phoneNumber = process.env.TWILIO_PHONE_NUMBER;
-        // Store user sessions in memory
-        this.sessions = new Map();
-        
-        // Cleanup inactive sessions every hour to prevent memory leaks
-        setInterval(() => this.cleanupSessions(), 60 * 60 * 1000);
+        // Inicializa cliente Twilio e armazena sessões
+        if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN || !process.env.TWILIO_PHONE_NUMBER) {
+            // É crucial ter essas variáveis definidas
+            console.error("[TwilioBot] ERRO FATAL: Variáveis de ambiente da Twilio não configuradas! Verifique TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER.");
+            throw new Error("Variáveis de ambiente da Twilio não configuradas!");
+        }
+        try {
+            this.client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+            this.phoneNumber = process.env.TWILIO_PHONE_NUMBER;
+            this.sessions = new Map(); // Armazena sessões de usuário { accommodationCode, accommodationInfo, lastActivity }
+
+            // Limpeza periódica de sessões inativas
+            setInterval(() => this.cleanupSessions(), 60 * 60 * 1000); // A cada hora
+            console.log("[TwilioBot] Bot inicializado com sucesso.");
+        } catch (initError) {
+             console.error("[TwilioBot] ERRO FATAL na inicialização do cliente Twilio:", initError.message);
+             throw initError; // Interrompe a execução se não puder inicializar
+        }
     }
 
     /**
-     * Removes sessions that have been inactive for more than 24 hours
+     * Remove sessões inativas por mais de 24 horas.
      */
     cleanupSessions() {
         const now = Date.now();
-        const expirationTime = 24 * 60 * 60 * 1000; // 24 hours
-        
+        const expirationTime = 24 * 60 * 60 * 1000; // 24 horas em milissegundos
+        let cleanedCount = 0;
         for (const [from, session] of this.sessions.entries()) {
             if (now - session.lastActivity > expirationTime) {
-                console.log('Cleaning up expired session for:', from);
                 this.sessions.delete(from);
+                cleanedCount++;
             }
+        }
+        if (cleanedCount > 0) {
+            console.log(`[TwilioBot] Limpeza: ${cleanedCount} sessões expiradas removidas.`);
         }
     }
 
     /**
-     * Sends a WhatsApp message, handling message size limits and splitting if necessary
-     * @param {string} to - Recipient phone number
-     * @param {string} message - Message content to send
+     * Envia uma mensagem via WhatsApp, dividindo-a se exceder o limite.
+     * @param {string} to - Número do destinatário (sem 'whatsapp:').
+     * @param {string} message - Conteúdo da mensagem.
      */
     async sendMessage(to, message) {
-        try {
-            const MAX_MESSAGE_LENGTH = 1600;
-            if (!message) return; // Don't send empty messages
+         if (!message || typeof message !== 'string' || message.trim().length === 0) {
+            console.warn(`[TwilioBot] Tentativa de enviar mensagem vazia para ${to}. Abortado.`);
+            return; // Não envia mensagens vazias
+         }
+
+         try {
+            const MAX_MESSAGE_LENGTH = 1600; // Limite do WhatsApp
+            const recipient = `whatsapp:${to}`;
+            const sender = `whatsapp:${this.phoneNumber}`;
 
             if (message.length <= MAX_MESSAGE_LENGTH) {
-                await this.client.messages.create({
-                    body: message,
-                    from: `whatsapp:${this.phoneNumber}`,
-                    to: `whatsapp:${to}`
-                });
-                return;
-            }
-            
-            // Dividir a mensagem em partes
-            const parts = [];
-            let remainingMessage = message;
-            
-            while (remainingMessage.length > 0) {
-                let partSize = Math.min(MAX_MESSAGE_LENGTH - 10, remainingMessage.length); // -10 para acomodar o contador
-                
-                // Procurar por uma quebra de linha ou espaço próximo ao limite
-                if (partSize < remainingMessage.length) {
-                    const lastNewline = remainingMessage.lastIndexOf('\n', partSize);
-                    const lastSpace = remainingMessage.lastIndexOf(' ', partSize);
-                    const breakPoint = Math.max(
-                        lastNewline !== -1 ? lastNewline : 0,
-                        lastSpace !== -1 ? lastSpace : 0
-                    );
-                    
-                    if (breakPoint > 0) {
-                        partSize = breakPoint + 1;
+                // Envia mensagem única
+                const twilioMsg = await this.client.messages.create({ body: message, from: sender, to: recipient });
+                console.log(`[TwilioBot] Mensagem (SID: ${twilioMsg.sid}) enviada para ${to}`);
+            } else {
+                // Mensagem longa, precisa dividir
+                console.log(`[TwilioBot] Mensagem longa para ${to}, dividindo...`);
+                const parts = [];
+                let remainingMessage = message;
+                while (remainingMessage.length > 0) {
+                    let partSize = Math.min(MAX_MESSAGE_LENGTH - 20, remainingMessage.length); // Reserva espaço para [X/Y]\n
+                    if (partSize < remainingMessage.length) {
+                        let breakPoint = remainingMessage.lastIndexOf('\n', partSize);
+                        if (breakPoint === -1 || breakPoint < partSize * 0.5) {
+                            breakPoint = remainingMessage.lastIndexOf(' ', partSize);
+                        }
+                        if (breakPoint > partSize * 0.7) { partSize = breakPoint; }
+                        else { partSize = Math.min(MAX_MESSAGE_LENGTH - 20, remainingMessage.length); }
                     }
+                    parts.push(remainingMessage.substring(0, partSize).trim());
+                    remainingMessage = remainingMessage.substring(partSize).trim();
                 }
-                
-                parts.push(remainingMessage.substring(0, partSize));
-                remainingMessage = remainingMessage.substring(partSize).trim();
-            }
-            
-            // Enviar cada parte com numeração
-            for (let i = 0; i < parts.length; i++) {
-                const partMessage = `[${i + 1}/${parts.length}]\n${parts[i]}`;
-                await this.client.messages.create({
-                    body: partMessage,
-                    from: `whatsapp:${this.phoneNumber}`,
-                    to: `whatsapp:${to}`
-                });
-                
-                // Pequeno delay entre mensagens para garantir ordem
-                if (i < parts.length - 1) {
-                    await new Promise(resolve => setTimeout(resolve, 1000));
+
+                // Envia as partes numeradas com delay
+                for (let i = 0; i < parts.length; i++) {
+                    const partMessage = `[${i + 1}/${parts.length}]\n${parts[i]}`;
+                    const twilioMsgPart = await this.client.messages.create({ body: partMessage, from: sender, to: recipient });
+                    console.log(`[TwilioBot] Enviando parte ${i + 1}/${parts.length} (SID: ${twilioMsgPart.sid}) para ${to}`);
+                    if (i < parts.length - 1) await new Promise(resolve => setTimeout(resolve, 1200)); // Delay entre partes
                 }
+                console.log(`[TwilioBot] Mensagem longa enviada completa para ${to}.`);
             }
-        } catch (error) {
-            console.error('Error sending WhatsApp message:', error);
-            throw error;
-        }
+         } catch (error) {
+             // Log de erro melhorado
+             console.error(`[TwilioBot] !!! FALHA AO ENVIAR via Twilio API para ${to} !!!`);
+             console.error(`[TwilioBot] Twilio Error Code: ${error.code || 'N/A'}`);
+             console.error(`[TwilioBot] Twilio Error Status: ${error.status || 'N/A'}`);
+             console.error(`[TwilioBot] Twilio Error Message: ${error.message || 'N/A'}`);
+             // O erro NÃO é relançado aqui para permitir que o bot continue operando se possível
+         }
     }
 
     /**
-     * Main entry point for handling incoming WhatsApp messages
-     * Processes commands, maintains sessions, and routes messages
-     * @param {Object} body - Twilio webhook request body
+     * Ponto de entrada principal para lidar com mensagens recebidas via webhook Twilio.
+     * @param {object} body - O corpo da requisição webhook.
      */
     async handleIncomingMessage(body) {
-        const from = body.From.replace('whatsapp:', '');
-        const message = body.Body;
-        let languageForStatus = 'pt'; // Default language for status messages
+        const from = body.From ? body.From.replace('whatsapp:', '') : null;
+        const message = body.Body ? body.Body.trim() : null;
+        let languageForStatus = 'pt'; // Idioma padrão inicial
+
+        if (!from || !message) {
+            console.warn("[TwilioBot] Mensagem recebida inválida (sem remetente ou corpo). Ignorando.", body);
+            return;
+        }
+
+        console.log(`[TwilioBot] Mensagem recebida de ${from}: "${message}"`);
 
         try {
             let session = this.sessions.get(from);
 
-            const codeMatch = message.match(/^#(\w+)$/);
+            // Tratamento do Comando de Código (#CODIGO)
+            const codeMatch = message.match(/^#([\w-]+)$/); // Permite letras, números e hífen no código
             if (codeMatch) {
-                await this.handleStartCommand(from, codeMatch[1]);
+                await this.handleStartCommand(from, codeMatch[1].toUpperCase()); // Garante código em maiúsculas
                 return;
             }
 
-            if (!session) {
+            // Se não tem sessão e não é comando de código, pede o código
+            if (!session || !session.accommodationInfo) { // Verifica se a info da acomodação está carregada
+                console.log(`[TwilioBot] Usuário ${from} sem sessão ativa ou completa. Solicitando código.`);
                 await this.sendMessage(from, getStatusMessage('noSession', languageForStatus));
                 return;
             }
 
+            // Atualiza timestamp da última atividade da sessão
             session.lastActivity = Date.now();
-            this.sessions.set(from, session);
+            this.sessions.set(from, session); // Atualiza o Map
 
+            // Processa a mensagem de texto normal usando a sessão existente
             await this.handleTextMessage(from, message, session);
 
         } catch (error) {
-            console.error(`[TwilioBot] Error handling incoming message from ${from}:`, error);
-            const langMatch = error.message.match(/Lang:\s*(\w{2})/);
+            // Captura erros gerais não tratados nas funções filhas
+            console.error(`[TwilioBot] Erro CRÍTICO ao processar mensagem de ${from}:`, error.message); // Loga a mensagem do erro
+            // Tenta obter o idioma do erro se deepseek o incluiu, senão usa default
+            const langMatch = error.message?.includes('Lang:') ? error.message.match(/Lang:\s*(\w{2})/) : null;
             languageForStatus = langMatch ? langMatch[1] : 'pt';
             await this.sendMessage(from, getStatusMessage('fatalError', languageForStatus));
         }
     }
 
-    async handleTextMessage(from, text, session) {
-        let language = 'pt'; // Default language
-        try {
-            if (!session?.accommodationInfo) {
-                console.error(`[TwilioBot] Attempt to process message without valid session for ${from}`);
-                await this.sendMessage(from, getStatusMessage('noSession', language));
-                return;
-            }
-
-            await this.sendMessage(from, getStatusMessage('processing', language));
-
-            const result = await generateResponse(text, session.accommodationInfo);
-            language = result.detectedLanguage || 'pt';
-            await this.sendMessage(from, result.responseMessage);
-
-        } catch (error) {
-            console.error(`[TwilioBot] Error in handleTextMessage for ${from}:`, error);
-            const langMatch = error.message.match(/Lang:\s*(\w{2})/);
-            language = langMatch ? langMatch[1] : 'pt';
-            await this.sendMessage(from, getStatusMessage('error', language));
-        }
-    }
-
     /**
-     * Handles the initial #CODE command to start a new session
-     * @param {string} from - Sender's phone number
-     * @param {string} code - Accommodation code
+     * Lida com o comando inicial #CODIGO para buscar info e iniciar sessão.
+     * @param {string} from - Remetente.
+     * @param {string} code - Código da acomodação (já em maiúsculas).
      */
     async handleStartCommand(from, code) {
-        try {
-            const accommodationInfo = await getAccommodationInfo(code);
-            
-            if (accommodationInfo) {
+         console.log(`[TwilioBot] Processando comando #START para ${from} com código ${code}`);
+         let languageForStatus = 'pt'; // Default
+         try {
+             await this.sendMessage(from, getStatusMessage('processingCode', languageForStatus));
+             const accommodationInfo = await getAccommodationInfo(code); // Busca no Supabase
+
+             if (accommodationInfo) {
+                console.log(`[TwilioBot] Código ${code} encontrado para ${from}. Iniciando sessão.`);
+                // Armazena dados essenciais na sessão
                 this.sessions.set(from, {
-                    accommodationCode: code,
-                    accommodationInfo: accommodationInfo,
+                    accommodationCode: code, // Guarda o código usado
+                    accommodationInfo: accommodationInfo, // Guarda TODOS os dados retornados
                     lastActivity: Date.now()
                 });
-
-                const checkIn = accommodationInfo.check_in_time || 'Flexível';
-                const checkOut = accommodationInfo.check_out_time || 'Flexível';
-                
-                const welcomeMessage = this.buildWelcomeMessage(accommodationInfo, checkIn, checkOut);
+                // Envia mensagem de boas-vindas
+                const welcomeMessage = this.buildWelcomeMessage(accommodationInfo);
                 await this.sendMessage(from, welcomeMessage);
-            } else {
-                await this.sendMessage(from, '✨ Ops! Não encontrei esse código no sistema. Verifique se digitou corretamente e tente novamente!');
-            }
-        } catch (error) {
-            console.error('Error processing accommodation info:', error);
-            await this.sendMessage(from, '🔧 Estamos com uma instabilidade técnica. Por favor, tente novamente em alguns minutos!');
-        }
+             } else {
+                console.log(`[TwilioBot] Código ${code} NÃO encontrado para ${from}.`);
+                await this.sendMessage(from, getStatusMessage('codeNotFound', languageForStatus));
+             }
+         } catch (error) {
+             console.error(`[TwilioBot] Erro ao processar comando START para ${from} (código ${code}):`, error);
+             await this.sendMessage(from, getStatusMessage('error', languageForStatus)); // Mensagem de erro genérica
+         }
+     }
+
+    /**
+     * Constrói a mensagem de boas-vindas multilíngue.
+     * @param {object} accommodationInfo - Informações da acomodação.
+     * @returns {string} - Mensagem formatada.
+     */
+    buildWelcomeMessage(accommodationInfo) {
+        // Usa os dados reais da acomodação
+        const name = accommodationInfo.name || 'seu alojamento';
+        const address = accommodationInfo.street ? `${accommodationInfo.street}, ${accommodationInfo.number || ''}` : 'Endereço não fornecido';
+        const cityZip = accommodationInfo.postal_code && accommodationInfo.city ? `${accommodationInfo.postal_code} ${accommodationInfo.city}` : (accommodationInfo.city || '');
+
+        return `✨ Bem-vindo(a) ao ${name}! ✨\n\n📍 ${address}, ${cityZip}\n\n👋 Olá! Sou *Hosty*, seu assistente virtual 24/7. Posso te ajudar com dúvidas sobre a sua estadia, regras, comodidades e dar dicas sobre a área (restaurantes, atrações, transporte).\n\nEm que posso ajudar?\n--------------------------\n✨ *Welcome to ${name}!* ✨\n\n📍 ${address}, ${cityZip}\n\n👋 Hi! I'm *Hosty*, your 24/7 virtual assistant. I'm here to help with questions about your stay, rules, amenities, and provide tips about the area (restaurants, attractions, transport).\nHow can I assist you?\n--------------------------\n✨ *¡Bienvenido(a) a ${name}!* ✨\n\n📍 ${address}, ${cityZip}\n\n👋 ¡Hola! Soy *Hosty*, tu asistente virtual 24/7. Estoy aquí para ayudarte con dudas sobre tu estancia, reglas, servicios y darte consejos sobre la zona (restaurantes, atracciones, transporte).\n¿En qué puedo ayudarte?`;
     }
 
     /**
-     * Builds the trilingual welcome message with accommodation details
-     * @param {Object} accommodationInfo - Accommodation information
-     * @param {string} checkIn - Check-in time
-     * @param {string} checkOut - Check-out time
-     * @returns {string} Formatted welcome message in PT, EN, and ES
+     * Processa mensagens de texto normais (após início da sessão).
+     * Chama generateResponse e envia a resposta final.
+     * @param {string} from - Remetente.
+     * @param {string} text - Conteúdo da mensagem.
+     * @param {object} session - Objeto da sessão do usuário já validado.
      */
-    buildWelcomeMessage(accommodationInfo, checkIn, checkOut) {
-        const address = `${accommodationInfo.street}, ${accommodationInfo.number}, ${accommodationInfo.district}, ${accommodationInfo.city}`;
-        const postalCode = accommodationInfo.postal_code;
-        
-        return `✨ Bem-vindo ao ${accommodationInfo.name}! ✨  
-
-📍 *Endereço:* ${address} - CEP: ${postalCode}  
-
-👋 Olá! Sou *Hosty*, seu assistente virtual 24/7. Posso te ajudar com:  
-- 🏠 Alojamento  
-- 🍽️ Restaurantes & atrações  
-- 🚖 Transporte  
-- 📜 Regras & horários  
-
-🌍 *Atendo em vários idiomas, mas alguns podem ter limitações.*
-
---------------------------  
-
-✨ *Welcome to ${accommodationInfo.name}!* ✨  
-
-📍 *Address:* ${address} - ZIP: ${postalCode}  
-
-👋 Hi! I'm *Hosty*, your 24/7 virtual assistant. I can help with:  
-- 🏠 Accommodation  
-- 🍽️ Restaurants & attractions  
-- 🚖 Transport  
-- 📜 Rules & schedules  
-
-🌍 *I support multiple languages, but some may have limitations.*
-
---------------------------  
-
-✨ *¡Bienvenido a ${accommodationInfo.name}!* ✨  
-
-📍 *Dirección:* ${address} - CP: ${postalCode}  
-
-👋 ¡Hola! Soy *Hosty*, tu asistente virtual 24/7. Puedo ayudarte con:  
-- 🏠 Alojamiento  
-- 🍽️ Restaurantes & atracciones  
-- 🚖 Transporte  
-- 📜 Reglas & horarios  
-
-🌍 *Atiendo en varios idiomas, pero algunos pueden tener limitaciones.* `;
-    }
-    // Add this to your handleTextMessage method in the TwilioWhatsAppBot class
-    
-    /**
-     * Processes text messages and generates appropriate responses
-     * Handles different types of queries (restaurants, attractions, transport)
-     * @param {string} from - Sender's phone number
-     * @param {string} text - Message content
-     */
-    async handleTextMessage(from, text) {
+    async handleTextMessage(from, text, session) {
+        // Assume que a sessão e accommodationInfo já foram validados em handleIncomingMessage
+        let language = 'pt'; // Idioma padrão inicial para status
         try {
-            const session = this.sessions.get(from);
-            const language = detectLanguage(text);
+            // 1. Envia mensagem de "Processando"
+            await this.sendMessage(from, getStatusMessage('processing', language));
 
-            if (!session?.accommodationInfo) {
-                await this.sendMessage(from, getStatusMessage('noSession', language));
-                return;
+            // 2. Chama generateResponse (que retorna { responseMessage, detectedLanguage })
+            // Passa o objeto completo accommodationInfo, que inclui o accommodation_code
+            const result = await generateResponse(text, session.accommodationInfo);
+
+            // 3. ATUALIZA o idioma com base na resposta da IA
+            language = result.detectedLanguage || 'pt';
+            console.log(`[TwilioBot] Idioma detectado por Deepseek para ${from}: ${language}`);
+
+            // 4. Verifica se a resposta não está vazia e envia
+            if (result.responseMessage && result.responseMessage.trim().length > 0) {
+                console.log(`[TwilioBot] Tentando enviar resposta final para ${from}...`);
+                await this.sendMessage(from, result.responseMessage);
+                console.log(`[TwilioBot] Chamada para sendMessage (resposta final) concluída para ${from}.`);
+            } else {
+                console.warn(`[TwilioBot] Resposta da IA estava vazia ou inválida para ${from}. Nenhuma mensagem final enviada.`);
+                // Enviar uma mensagem de fallback genérica se a IA falhar em responder
+                await this.sendMessage(from, getStatusMessage('fallbackError', language)); // Usa idioma detectado se possível
             }
 
-            try {
-                await this.sendMessage(from, getStatusMessage('processing', language));
-                const response = await generateResponse(text, session.accommodationInfo);
-                await this.sendMessage(from, response);
-            } catch (error) {
-                console.error('Error generating response:', error);
-                const errorMessage = error.message.includes('Failed to process') || error.message.includes('Desculpe')
-                    ? error.message
-                    : getStatusMessage('error', language);
-                await this.sendMessage(from, errorMessage);
-            }
         } catch (error) {
-            console.error('Error in handleTextMessage:', error);
-            const langForError = detectLanguage(text);
-            await this.sendMessage(from, getStatusMessage('error', langForError));
+            // Captura erros lançados por generateResponse
+            console.error(`[TwilioBot] Erro em handleTextMessage para ${from}:`, error.message);
+            // Tenta extrair o idioma da mensagem de erro
+            const langMatch = error.message?.includes('Lang:') ? error.message.match(/Lang:\s*(\w{2})/) : null;
+            language = langMatch ? langMatch[1] : 'pt'; // Usa idioma do erro ou default 'pt'
+            await this.sendMessage(from, getStatusMessage('error', language)); // Envia mensagem de erro genérica
         }
     }
-}
 
-module.exports = TwilioWhatsAppBot;
+} // Fim da classe TwilioWhatsAppBot
 
-// Language detection patterns
-const languagePatterns = {
-    english: /^[a-zA-Z\s\d!@#$%^&*(),.?":{}|<>]*$/,
-    spanish: /[áéíóúüñ¿¡]/i,
-    portuguese: /[ãõêâôç]/i
-};
 
-// Multilingual query patterns
-const queryPatterns = {
-    restaurant: {
-        pt: /restaurante|comer|jantar|almoço|café|bar|comida|culinária|gastronomia|pizzaria|lanchonete|padaria|doceria|sorveteria|delivery|ifood|food|refeição|petisco|happy\s*hour/i,
-        en: /restaurant|eat|dinner|lunch|coffee|bar|food|cuisine|gastronomy|pizzeria|cafe|bakery|dessert|ice\s*cream|delivery|meal|snack|happy\s*hour/i,
-        es: /restaurante|comer|cenar|almuerzo|café|bar|comida|cocina|gastronomía|pizzería|cafetería|panadería|postre|helado|delivery|comida|merienda|happy\s*hour/i
-    },
-    attraction: {
-        pt: /turismo|visitar|atrações?|pontos?\s*turísticos?|o\s*que\s*fazer|museu|parque|praia|shopping|teatro|cinema|igreja|catedral|monumento|centro\s*histórico|praça|feira|mercado|galeria|exposição|show|evento/i,
-        en: /tourism|visit|attractions?|tourist\s*spots?|what\s*to\s*do|museum|park|beach|mall|theater|cinema|church|cathedral|monument|historic\s*center|square|fair|market|gallery|exhibition|show|event/i,
-        es: /turismo|visitar|atracciones?|puntos?\s*turísticos?|qué\s*hacer|museo|parque|playa|centro\s*comercial|teatro|cine|iglesia|catedral|monumento|centro\s*histórico|plaza|feria|mercado|galería|exposición|espectáculo|evento/i
-    },
-    transport: {
-        pt: /aeroporto|chegar|transporte|ônibus|metrô|táxi|uber|99|cabify|como\s*chegar|estação|trem|transfer|shuttle|mobilidade|aluguel\s*de\s*carro|locadora|bicicleta|bike|patinete|van|terminal|rodoviária/i,
-        en: /airport|arrive|transport|bus|subway|metro|taxi|uber|99|cabify|how\s*to\s*get|station|train|transfer|shuttle|mobility|car\s*rental|rental|bicycle|bike|scooter|van|terminal|bus\s*station/i,
-        es: /aeropuerto|llegar|transporte|autobús|metro|taxi|uber|99|cabify|cómo\s*llegar|estación|tren|transfer|shuttle|movilidad|alquiler\s*de\s*coche|alquiler|bicicleta|bici|patinete|van|terminal|estación\s*de\s*autobuses/i
-    }
-};
-
-// Multilingual cuisine patterns
-const cuisinePatterns = {
-    pizza: {
-        pt: /pizza|pizzaria|pizzas/i,
-        en: /pizza|pizzeria|pizzas/i,
-        es: /pizza|pizzería|pizzas/i
-    },
-    burger: {
-        pt: /hamburguer|burger|burguer|lanche|hambúrguer/i,
-        en: /hamburger|burger|sandwich/i,
-        es: /hamburguesa|burger|bocadillo/i
-    },
-    sushi: {
-        pt: /japonês|japonesa|sushi|japa|sashimi|temaki/i,
-        en: /japanese|sushi|sashimi|temaki/i,
-        es: /japonés|japonesa|sushi|sashimi|temaki/i
-    },
-    chinese: {
-        pt: /chinês|chinesa|china\s*food|comida\s*chinesa/i,
-        en: /chinese|china\s*food|chinese\s*food/i,
-        es: /chino|china|comida\s*china/i
-    },
-    italian: {
-        pt: /italiano|italiana|massa|massas|pasta/i,
-        en: /italian|pasta|noodles/i,
-        es: /italiano|italiana|pasta|fideos/i
-    },
-    brazilian: {
-        pt: /brasileiro|brasileira|feijoada|churrasco/i,
-        en: /brazilian|feijoada|barbecue/i,
-        es: /brasileño|brasileña|feijoada|churrasco/i
-    },
-    mexican: {
-        pt: /mexicano|mexicana|tacos|burrito|nachos/i,
-        en: /mexican|tacos|burrito|nachos/i,
-        es: /mexicano|mexicana|tacos|burrito|nachos/i
-    },
-    indian: {
-        pt: /indiano|indiana|curry|tandoori/i,
-        en: /indian|curry|tandoori/i,
-        es: /indio|india|curry|tandoori/i
-    },
-    vegetarian: {
-        pt: /vegetariano|vegano|vegan|natural|orgânico/i,
-        en: /vegetarian|vegan|natural|organic/i,
-        es: /vegetariano|vegano|natural|orgánico/i
-    },
-    seafood: {
-        pt: /peixe|mariscos|seafood|pescados|camarão|lagosta/i,
-        en: /fish|seafood|shellfish|shrimp|lobster/i,
-        es: /pescado|mariscos|seafood|camarón|langosta/i
-    },
-    arabic: {
-        pt: /árabe|arábica|shawarma|kebab|falafel/i,
-        en: /arabic|arabian|shawarma|kebab|falafel/i,
-        es: /árabe|arábica|shawarma|kebab|falafel/i
-    },
-    portuguese: {
-        pt: /portuguesa|português|bacalhau|pastel\s*de\s*nata/i,
-        en: /portuguese|cod|custard\s*tart/i,
-        es: /portuguesa|portugués|bacalao|pastel\s*de\s*nata/i
-    }
-};
-
-// Detect message language
-function detectLanguage(text) {
-    if (languagePatterns.spanish.test(text)) return 'es';
-    if (languagePatterns.portuguese.test(text)) return 'pt';
-    return 'en'; // Default to English if no specific patterns are found
-}
-
-// Get status message based on language
-function getStatusMessage(type, language) {
+/**
+ * Retorna mensagens de status/erro traduzidas.
+ * @param {string} type - O tipo de mensagem (ex: 'processing', 'error').
+ * @param {string} [language='pt'] - O código ISO 639-1 do idioma ('pt', 'en', 'es').
+ * @returns {string} - A mensagem traduzida ou em Português como fallback.
+ */
+function getStatusMessage(type, language = 'pt') {
     const messages = {
         processing: {
-            pt: '⏳ Processando sua solicitação...',
-            en: '⏳ Processing your request...',
-            es: '⏳ Procesando su solicitud...'
+            pt: '⏳ Processando sua solicitação, um momento...',
+            en: '⏳ Processing your request, one moment...',
+            es: '⏳ Procesando su solicitud, un momento...'
         },
-        error: {
-            pt: '🔧 Desculpe, não consegui processar sua solicitação no momento. Tente novamente ou reformule sua pergunta.',
-            en: '🔧 Sorry, I couldn\'t process your request right now. Please try again or rephrase your question.',
-            es: '🔧 Lo siento, no pude procesar tu solicitud en este momento. Por favor, inténtalo de nuevo o reformula tu pregunta.'
+         processingCode: {
+            pt: '⏳ Verificando o código, um momento...',
+            en: '⏳ Verifying the code, one moment...',
+            es: '⏳ Verificando el código, un momento...'
         },
-        fatalError: {
-            pt: '🔧 Ocorreu um erro inesperado. Nossa equipe já foi notificada. Por favor, tente novamente mais tarde.',
-            en: '🔧 An unexpected error occurred. Our team has been notified. Please try again later.',
-            es: '🔧 Ocurrió un error inesperado. Nuestro equipo ha sido notificado. Por favor, inténtalo de nuevo más tarde.'
+        error: { // Erro durante o processamento pela IA ou busca (tratado)
+            pt: '🔧 Desculpe, não consegui processar sua solicitação agora. Você pode tentar reformular ou perguntar novamente em alguns instantes.',
+            en: '🔧 Sorry, I couldn\'t process your request right now. You could try rephrasing or asking again in a few moments.',
+            es: '🔧 Lo siento, no pude procesar tu solicitud ahora. Podrías intentar reformularla o preguntar de nuevo en unos instantes.'
+        },
+         fallbackError: { // Erro quando a IA retorna resposta vazia
+             pt: '🤔 Desculpe, não consegui encontrar uma resposta para isso no momento.',
+             en: '🤔 Sorry, I couldn\'t find an answer for that right now.',
+             es: '🤔 Lo siento, no pude encontrar una respuesta para eso en este momento.'
+         },
+         fatalError: { // Erro inesperado no bot
+            pt: '🔧 Ocorreu um problema técnico inesperado. Por favor, tente novamente mais tarde.',
+            en: '🔧 An unexpected technical problem occurred. Please try again later.',
+            es: '🔧 Ocurrió un problema técnico inesperado. Por favor, inténtalo de nuevo más tarde.'
         },
         noSession: {
-            pt: 'Olá! Para começar, por favor envie o código do seu alojamento precedido por # (ex: #MEUCODIGO).',
-            en: 'Hi! To get started, please send your accommodation code preceded by # (e.g., #MYCODE).',
-            es: '¡Hola! Para empezar, por favor envía el código de tu alojamiento precedido por # (ej: #MICODIGO).'
+            pt: 'Olá! 👋 Para que eu possa ajudar, por favor envie primeiro o código do seu alojamento começando com # (Exemplo: #CODIGO123)',
+            en: 'Hi! 👋 So I can help you, please first send your accommodation code starting with # (Example: #CODE123)',
+            es: '¡Hola! 👋 Para que pueda ayudarte, por favor envía primero el código de tu alojamiento comenzando con # (Ejemplo: #CODIGO123)'
         },
-        codeNotFound: {
-            pt: '✨ Ops! Não encontrei esse código no sistema. Verifique se digitou corretamente e tente novamente!',
-            en: '✨ Oops! I couldn\'t find that code in the system. Please check if you typed it correctly and try again!',
-            es: '✨ ¡Vaya! No encontré ese código en el sistema. ¡Verifica si lo escribiste correctamente e inténtalo de nuevo!'
+         codeNotFound: {
+            pt: '❌ Código não encontrado. Por favor, verifique se o código está correto e tente novamente.',
+            en: '❌ Code not found. Please check if the code is correct and try again.',
+            es: '❌ Código no encontrado. Por favor, comprueba si el código es correcto e inténtalo de nuevo.'
         }
+        // Outras mensagens podem ser adicionadas aqui
     };
 
+    // Garante fallback seguro para idioma e tipo
     const messageType = messages[type] || messages['error'];
-    return messageType[language] || messageType['pt'];
+    const supportedLangs = ['pt', 'en', 'es'];
+    const finalLang = supportedLangs.includes(language) ? language : 'pt';
+
+    return messageType[finalLang];
 }
+
+// Exporta a classe principal do bot
+module.exports = TwilioWhatsAppBot;
+
+// O CÓDIGO ANTIGO DE DETECÇÃO DE IDIOMA E PATTERNS FOI REMOVIDO DAQUI
