@@ -385,9 +385,10 @@ async function generateResponse(prompt, accommodationInfo) {
 
     } catch (error) {
         console.error('[Deepseek] Erro crítico na função generateResponse:', error.message);
-        // Retorna uma mensagem de erro padrão, ou relança o erro
-        // Relançar permite que a camada do Twilio use sua própria mensagem de erro padrão.
-        throw error; // Relança o erro para ser capturado no twilio.js
+        // CORREÇÃO: Usa a variável 'detectedLanguage' que está no escopo correto.
+        const langWithError = error.message?.includes('Lang:') ? error.message.split('Lang: ')[1] : detectedLanguage; // Usa detectedLanguage aqui
+        // Relança o erro para ser capturado no twilio.js, mantendo o idioma correto
+        throw new Error(`Erro ao processar solicitação. Lang: ${langWithError}`); // Usa langWithError que agora usa detectedLanguage
     }
 }
 
