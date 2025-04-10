@@ -51,7 +51,44 @@ async function getAccommodationInfo(code) {
     }
 }
 
+/**
+ * Registra uma interação do bot na tabela bot_metrics.
+ * @param {object} metricData - Objeto com dados: { accommodationCode, intent, language, responseLength, userQuery, ... }
+ */
+async function recordInteractionMetric(metricData) {
+    if (!metricData || !metricData.accommodationCode || !metricData.intent) {
+        console.warn("[Metrics] Dados insuficientes para registrar métrica.");
+        return;
+    }
+    try {
+        // Prepara o objeto a ser inserido, garantindo que as colunas coincidam com a tabela
+        const metricRecord = {
+            accommodation_code: metricData.accommodationCode,
+            intent_classified: metricData.intent,
+            language_detected: metricData.language || 'pt',
+            response_length_chars: metricData.responseLength,
+            user_query_preview: metricData.userQuery?.substring(0, 255) // Limita o tamanho do preview
+            // Adicione outros campos opcionais se os estiver coletando
+            // processing_time_ms: metricData.processingTime,
+            // feedback_provided: metricData.feedback,
+        };
+
+        const { error } = await supabase
+            .from('bot_metrics') // Nome exato da tabela criada
+            .insert([metricRecord]);
+
+        if (error) {
+            console.error("[Metrics] Erro ao inserir métrica no Supabase:", error.message);
+        }
+        // Remover log de sucesso para não poluir muito
+        // else { console.log("[Metrics] Métrica registrada."); }
+    } catch (err) {
+        console.error("[Metrics] Erro inesperado ao registrar métrica:", err.message);
+    }
+}
+
 module.exports = {
     supabase,
-    getAccommodationInfo
+    getAccommodationInfo,
+    recordInteractionMetric
 };

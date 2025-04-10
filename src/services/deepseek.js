@@ -7,6 +7,7 @@
 
 const axios = require('axios');
 const googlePlaces = require('./googlePlaces'); // Importa o serviço do Google Places
+const { recordInteractionMetric } = require('./supabase'); // Importa a função de registro de métricas
 
 // Carrega as variáveis de ambiente para a API DeepSeek
 const DEEPSEEK_API_ENDPOINT = process.env.DEEPSEEK_API_ENDPOINT;
@@ -341,6 +342,16 @@ async function generateResponse(prompt, accommodationInfo) {
                     const aiResponseText = finalResponse.data.choices[0].message.content.trim();
                      if (aiResponseText) {
                          console.log("[Deepseek] Resposta final da IA recebida.");
+                         
+                         // Registra métricas de interação
+                         await recordInteractionMetric({
+                             accommodationCode: accommodationInfo.code,
+                             intent,
+                             language: language || 'pt',
+                             responseLength: aiResponseText.length,
+                             userQuery: prompt
+                         });
+                         
                          return limitMessageSize(aiResponseText); // Limita o tamanho antes de retornar
                      } else {
                         throw new Error('Resposta da IA estava vazia.');
