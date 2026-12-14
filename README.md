@@ -1,3 +1,5 @@
+> **Projeto arquivado (dezembro de 2026).** O HostyBot não está mais em operação nem recebe manutenção; o código fica público como referência e parte do meu portfólio. / **Archived project (December 2026)** — no longer running or maintained; kept public as a portfolio reference.
+
 # 🏠 HostyBot - Assistente Virtual para Hospedagens
 
 ## 📝 Sobre o Projeto
